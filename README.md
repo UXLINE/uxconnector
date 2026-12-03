@@ -1,8 +1,8 @@
 # UXConnector pour GLPI
 
-**Version stable 2.18.39** · HELPLINE by EVERIENCE · Licence GPL-3.0-or-later
+**Version stable 2.18.40** · HELPLINE by EVERIENCE · Licence GPL-3.0-or-later
 
-[Télécharger l’archive installable](https://github.com/UXLINE/uxconnector/releases/download/v2.18.39/uxconnector-2.18.39.tar.gz) · [Notes de version](docs/releases/RELEASE_NOTES_2.18.39.md) · [XML de production](https://raw.githubusercontent.com/UXLINE/uxconnector/refs/heads/production/uxconnector.xml)
+[Télécharger l’archive installable](https://github.com/UXLINE/uxconnector/releases/download/v2.18.40/uxconnector-2.18.40.tar.gz) · [Notes de version](docs/releases/RELEASE_NOTES_2.18.40.md) · [XML de production](https://raw.githubusercontent.com/UXLINE/uxconnector/refs/heads/production/uxconnector.xml)
 
 UXConnector connecte GLPI à des services externes. Il configure les connexions HTTP, les mappings et les jobs de synchronisation. Selon le modèle, un job peut être exécuté manuellement, planifié, déclenché par un webhook ou par un événement GLPI.
 
@@ -30,7 +30,9 @@ Le package contient **13 connecteurs et 40 définitions de jobs, dont 31 instanc
 
 ## Installation et mise à jour
 
-**Complément du 24 novembre 2026, révision `audit-20261124.1` : numéro maintenu à 2.18.39.** Si 2.18.39 est déjà installée, relancer explicitement `plugin:install --force` après remplacement des fichiers. Ne pas désinstaller. La [procédure et la réponse complète aux remarques TECLIB](docs/SECURITY_2.18.39_FOLLOWUP.md) détaillent la migration, le rapport des jobs actifs et la fermeture de l’API CRUD des objets internes.
+Pour passer de 2.18.39 à 2.18.40, utilisez la mise à jour du plugin dès sa disponibilité dans votre Marketplace. Cette version corrige l’extraction du fichier PHP utilisé pour l’authentification OAuth2 par identifiants client.
+
+**Complément du 24 novembre 2026, révision `audit-20261124.1` : numéro maintenu à 2.18.39.** La réinstallation de cette révision à numéro identique nécessitait `plugin:install --force` après remplacement des fichiers. Ne pas désinstaller. La [procédure et la réponse complète aux remarques TECLIB](docs/SECURITY_2.18.39_FOLLOWUP.md) détaillent la migration, le rapport des jobs actifs et la fermeture de l’API CRUD des objets internes.
 
 **Anciens webhooks :** la migration de clés historiques génère de nouveaux secrets de signature. Le bearer/jeton seul est refusé. Le droit **Webhook credentials** n’est attribué automatiquement à aucun profil : déléguer Reveal/Rotate et reconfigurer les émetteurs concernés avant leur remise en service. Une installation déjà migrée ne subit pas de nouvelle rotation automatique.
 
@@ -76,4 +78,4 @@ Les listes de jobs, les fiches et les données d’exécution tiennent compte du
 - [Descripteur de publication](uxconnector.xml)
 - [Licence](LICENSE)
 
-La branche `production` distribue la version stable 2.18.39. Le descripteur référence le tag `v2.18.39` et l’archive installable `uxconnector-2.18.39.tar.gz`. L’autorisation de distribution sur le Marketplace privé reste administrée par TECLIB.
+La branche `production` distribue la version stable 2.18.40. Le descripteur référence le tag `v2.18.40` et l’archive installable `uxconnector-2.18.40.tar.gz`. L’autorisation de distribution sur le Marketplace privé reste administrée par TECLIB.

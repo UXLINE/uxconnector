@@ -27,7 +27,7 @@ final class Setup
     /**
      * Plugin version exposed by this lifecycle class.
      */
-    public const VERSION = '2.18.39';
+    public const VERSION = '2.18.40';
 
     /**
      * Minimum GLPI version supported by this plugin.

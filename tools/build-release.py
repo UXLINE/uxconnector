@@ -46,6 +46,7 @@ DOCUMENTS = (
     'docs/SECURITY_2.18.39.md',
     'docs/SECURITY_2.18.39_FOLLOWUP.md',
     'docs/releases/RELEASE_NOTES_2.18.39.md',
+    'docs/releases/RELEASE_NOTES_2.18.40.md',
 )
 
 
@@ -67,7 +68,8 @@ def main():
     options.output.mkdir(parents=True, exist_ok=True)
     target = options.output / filename
     with target.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=epoch) as compressed:
-        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        # GLPI's PharData extractor reads the USTAR prefix for paths longer than 100 bytes.
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
             for path in sorted(files):
                 if path.is_symlink() or not path.is_file():
                     raise ValueError(f"Not a regular release file: {path}")

@@ -1,3 +1,8 @@
+## 2.18.40
+
+- Corrige l’erreur de classe introuvable lors du test d’une connexion OAuth2 par identifiants client après installation depuis le Marketplace GLPI. L’archive USTAR préserve le chemin complet du fichier PHP lors de son extraction avec `PharData`.
+- Ajoute un contrôle de l’archive installable avant publication. [Notes de version](docs/releases/RELEASE_NOTES_2.18.40.md)
+
 ## 2.18.39
 
 Publication stable du 25 novembre 2026 sur la branche `production`, après confirmation de la recette par le mainteneur. Le code exécutable est identique à la livraison corrigée `audit-20261124.1`. Le descripteur XML passe à `stable` ; les notes de version et l’ordre activation/inventaire de la procédure sont actualisés.
