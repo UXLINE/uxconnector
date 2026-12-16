@@ -173,6 +173,7 @@ final class Setup
         // Drop dependent tables before their parent tables. Migration::dropTable()
         // is existence-safe, making uninstall deterministic and replayable.
         $tables = [
+            'glpi_plugin_uxconnector_ticketdeltastates',
             'glpi_plugin_uxconnector_webhookrequests',
             'glpi_plugin_uxconnector_licenseassignments',
             'glpi_plugin_uxconnector_syncfailures',

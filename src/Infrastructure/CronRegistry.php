@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace GlpiPlugin\Uxconnector\Infrastructure;
 
 use CronTask;
+use GlpiPlugin\Uxconnector\Infrastructure\TicketDelta\TicketDeltaCronTask;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Cron\ExecutionQueueCronTask;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Cron\ExecutionWatchdogCronTask;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Cron\SyncJobCronTask;
@@ -48,6 +49,11 @@ final class CronRegistry
         }
         self::registerExecutionQueue();
         self::registerExecutionWatchdog();
+        CronTask::register(TicketDeltaCronTask::class, 'TicketDelta', 300, [
+            'allowmode' => CronTask::MODE_EXTERNAL,
+            'mode'      => CronTask::MODE_EXTERNAL,
+            'state'     => CronTask::STATE_DISABLE,
+        ]);
     }
 
     public static function unregister(): void

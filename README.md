@@ -28,6 +28,8 @@ Le package contient **13 connecteurs et 40 définitions de jobs, dont 31 instanc
 | ServiceNow et Zabbix | Définitions désactivées dans cette version. |
 | REST générique | Connexions configurables selon l’usage, sans job préconfiguré. |
 
+Le job d’exploitation [Delta des tickets GLPI vers un clone](docs/GLPI_Ticket_Delta.md) synchronise la chronologie et les pièces jointes en conservant les numéros de tickets. Il est accessible dans les actions automatiques GLPI et en ligne de commande.
+
 ## Installation et mise à jour
 
 Pour passer de 2.18.39 à 2.18.40, utilisez la mise à jour du plugin dès sa disponibilité dans votre Marketplace. Cette version corrige l’extraction du fichier PHP utilisé pour l’authentification OAuth2 par identifiants client.

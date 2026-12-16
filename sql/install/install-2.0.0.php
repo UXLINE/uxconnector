@@ -32,6 +32,10 @@ declare(strict_types=1);
 return static function (Migration $migration): void {
     global $DB;
 
+    if (!$DB->tableExists('glpi_plugin_uxconnector_ticketdeltastates')) {
+        $DB->runFile(__DIR__ . '/schema/ticketdeltastates.sql');
+    }
+
     $webhookRequestsTable = 'glpi_plugin_uxconnector_webhookrequests';
     if (!$DB->tableExists($webhookRequestsTable)) {
         $DB->runFile(__DIR__ . '/schema/webhookrequests.sql');
