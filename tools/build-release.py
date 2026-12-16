@@ -15,6 +15,7 @@ RUNTIME = ("front", "inc", "src", "sql", "templates", "resources", "marketplace"
 FILES = ("VERSION", "LICENSE", "README.md", "CHANGELOG.md", "composer.json", "composer.lock",
          "setup.php", "hook.php", "uxconnector.xml", "tools/rekey-credential-vault.php")
 DOCUMENTS = (
+    'docs/GLPI_Ticket_Delta.md',
     'docs/EasyVista_Service_Manager.md',
     'docs/README_Matrix42_UXConnector.md',
     'docs/SECURITY_RC11.md',
