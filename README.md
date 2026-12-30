@@ -14,10 +14,11 @@ UXConnector connecte GLPI à des services externes. Il configure les connexions 
 
 ## Catalogue
 
-Le package contient **13 connecteurs et 40 définitions de jobs, dont 31 instanciables**. Certains modèles sont désactivés ou conservés pour les jobs historiques.
+Le catalogue de cette branche ajoute 9 imports Ivanti au catalogue stable 2.18.40 (13 connecteurs et 40 définitions de jobs, dont 31 instanciables). Certains modèles sont désactivés ou conservés pour les jobs historiques.
 
 | Connecteur | Périmètre |
 | --- | --- |
+| Ivanti Neurons for ITSM | 9 imports entrants : utilisateurs, équipes, catégories, parc, incidents et demandes. Reprise des pièces jointes sur activation explicite par job. |
 | EasyVista Service Manager | 5 imports pilotes. Le modèle de création sortante est désactivé. |
 | Jira Cloud | Projets et issues, échanges entrants et sortants, webhook pour les issues. |
 | Jira Service Management Cloud | 2 imports pilotes pour incidents et demandes. |
@@ -72,6 +73,7 @@ Les listes de jobs, les fiches et les données d’exécution tiennent compte du
 
 - [Notes de version 2.18.38](docs/releases/RELEASE_NOTES_2.18.38.md)
 - [Historique des notes de version](docs/releases/)
+- [Paramétrage et recette Ivanti Neurons for ITSM](docs/Ivanti_Neurons_ITSM.md)
 - [Guide EasyVista](docs/EasyVista_Service_Manager.md)
 - [Guide Matrix42](docs/README_Matrix42_UXConnector.md)
 - [Historique des changements](CHANGELOG.md)

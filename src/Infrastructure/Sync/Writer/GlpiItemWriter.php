@@ -196,6 +196,32 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
             $data['entities_id'] = $context->entitiesId;
         }
 
+        if (
+            $context->itemtype === TargetItemtype::TICKET
+            && in_array($context->externalObjectType, ['ivanti_incident', 'ivanti_request'], true)
+        ) {
+            $recId = $context->externalId->value();
+            if ($context->matchField->value() !== 'externalid' || preg_match('/^[a-f0-9]{32}$/iD', $recId) !== 1) {
+                throw new \RuntimeException('Invalid Ivanti ticket identity.');
+            }
+            // Native reconciliation also needs the connection and type when no ObjectLink exists yet.
+            $data['externalid'] = sprintf(
+                'ivanti:%d:%s:%s',
+                $context->authConfigReference->value(),
+                $context->externalObjectType,
+                strtolower($recId),
+            );
+        }
+
+        if ($this->isIvantiCategory($context)) {
+            $parentId = filter_var($data['itilcategories_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($parentId === false || $parentId < 0 || $context->entitiesId === null
+                || ($parentId > 0 && !$this->referenceExists('glpi_itilcategories', $parentId, $context->entitiesId))) {
+                throw new \RuntimeException('The selected Ivanti category parent must belong to the target entity.');
+            }
+            $data['itilcategories_id'] = $parentId;
+        }
+
         $existingLink = $this->objectLinkRepository->findByExternalId(
             $context->authConfigReference,
             $context->externalObjectType,
@@ -224,10 +250,19 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
             }
 
             if (
-                $context->entitiesId !== null && $item->isEntityAssign() && isset($item->fields['entities_id'])
+                !$this->isIvantiUser($context) && $context->entitiesId !== null && $item->isEntityAssign() && isset($item->fields['entities_id'])
                 && (int) $item->fields['entities_id'] !== $context->entitiesId
             ) {
                 throw new \RuntimeException('Linked target is outside the interaction entity.');
+            }
+            if ($this->isIvantiUser($context) && !array_key_exists(
+                $context->entitiesId, \Profile_User::getEntitiesForUser($existingLink->itemId(), true)
+            )) {
+                throw new \RuntimeException('The linked Ivanti user has no access to the target entity.');
+            }
+            if ($this->isIvantiCategory($context)
+                && (int) ($item->fields['itilcategories_id'] ?? 0) !== $data['itilcategories_id']) {
+                throw new \RuntimeException('Ivanti category is already linked to a different target branch.');
             }
             $data['id'] = $existingLink->itemId();
             $this->lastAction = 'update';
@@ -481,7 +516,8 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
             $item->getTable(),
             $context->matchField->value(),
             $matchValue,
-            $context->entitiesId,
+            $this->isIvantiUser($context) ? null : $context->entitiesId,
+            $this->isIvantiCategory($context) ? ['itilcategories_id' => $data['itilcategories_id']] : [],
         );
 
         if (count($matchingIds) > 1) {
@@ -492,11 +528,20 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
         if (count($matchingIds) === 1) {
             // Adopt the single existing record and retain its association for later runs.
             $existingId = $matchingIds[0];
+            if ($this->isIvantiUser($context) && !array_key_exists(
+                $context->entitiesId, \Profile_User::getEntitiesForUser($existingId, true)
+            )) {
+                return false;
+            }
             $data['id'] = $existingId;
             $this->lastAction = 'link';
             $success = $this->updateExisting($item, $data);
         } else {
             // No match exists: create the record.
+            if ($this->isIvantiUser($context)) {
+                // GLPI applies its native default profile in _entities_id. Use the job scope even from cron.
+                $data['_entities_id'] = $context->entitiesId;
+            }
             $this->lastAction = 'create';
             $generatedId = SyncRuntimeGuard::run(static fn () => $item->add($data));
             $success = $generatedId !== false;
@@ -636,12 +681,30 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
         return $entity->getFromDB($entitiesId);
     }
 
+    private function isIvantiUser(ReconciliationContext $context): bool
+    {
+        return $context->itemtype === TargetItemtype::USER && $context->externalObjectType === 'ivanti_employee'
+            && $context->entitiesId !== null;
+    }
+
+    private function isIvantiCategory(ReconciliationContext $context): bool
+    {
+        return $context->itemtype === TargetItemtype::ITIL_CATEGORY
+            && in_array($context->externalObjectType, ['ivanti_category', 'ivanti_request_category'], true);
+    }
+
     /**
+     * @param array<string,int> $scope
      * @return list<int>
      */
-    private function findMatchingIds(string $table, string $matchField, mixed $matchValue, ?int $entitiesId): array
-    {
-        $where = [$matchField => $matchValue];
+    private function findMatchingIds(
+        string $table,
+        string $matchField,
+        mixed $matchValue,
+        ?int $entitiesId,
+        array $scope = [],
+    ): array {
+        $where = [$matchField => $matchValue] + $scope;
 
         if ($entitiesId !== null) {
             $where['entities_id'] = $entitiesId;

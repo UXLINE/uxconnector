@@ -88,6 +88,7 @@ final class ProcessQueuedFailureRetriesService
                         $failure->executionId,
                         $failure->page,
                         $failure->cursor,
+                        retry: true,
                     );
                     if ($result->failed > 0) {
                         $failed++;

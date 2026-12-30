@@ -1,0 +1,650 @@
+{
+  "id": "ivanti",
+  "version": "1.0.0",
+  "name": "Ivanti Neurons for ITSM",
+  "description": "Imports entrants depuis les objets métier OData Ivanti. Vérifier les schémas, les filtres et les correspondances dans une entité de recette.",
+  "icon": "ti ti-plug-connected",
+  "endpoint_hint": "https://ivanti.example.invalid",
+  "test_path_hint": "/api/odata/businessobject/incidents?$select=RecId&$top=1",
+  "auth_methods": [
+    "ivanti_rest_api_key",
+    "bearer_token"
+  ],
+  "jobs": [
+    {
+      "id": "ivanti.employees.inbound",
+      "name": "Ivanti → GLPI : utilisateurs",
+      "description": "Rapprochement par login. Vérifier la correspondance avec l’annuaire et les droits en lecture de PrimaryEmail. Aucun rôle ni mot de passe importé.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/employees?$select=RecId,LoginID,FirstName,LastName,PrimaryEmail",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "user",
+      "external_object_type": "ivanti_employee",
+      "external_id_field": "RecId",
+      "match_field": "name",
+      "field_mappings": [
+        {
+          "source": "LoginID",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "FirstName",
+          "target": "firstname",
+          "required": false
+        },
+        {
+          "source": "LastName",
+          "target": "realname",
+          "required": false
+        },
+        {
+          "source": "PrimaryEmail",
+          "target": "email",
+          "required": false
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "ivanti.teams.inbound",
+      "name": "Ivanti → GLPI : groupes support",
+      "description": "Équipes de support dans l’entité choisie, sans récursivité lors de la création.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/standarduserteams?$select=RecId,Team",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}",
+          "ivanti_member_relation": "{{member_relation|odataidentifier}}"
+        }
+      },
+      "target_itemtype": "group",
+      "external_object_type": "ivanti_team",
+      "external_id_field": "RecId",
+      "match_field": "name",
+      "field_mappings": [
+        {
+          "source": "Team",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "@literal:0",
+          "target": "is_recursive",
+          "required": true
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "member_relation",
+          "label": "Relation de l’équipe vers Employee, vérifiée dans les métadonnées (off = sans ajout de membres)",
+          "required": true,
+          "default": "off"
+        }
+      ]
+    },
+    {
+      "id": "ivanti.categories.inbound",
+      "name": "Ivanti → GLPI : catégories ITIL des incidents",
+      "description": "Créer un job par branche de l’arborescence. Filtrer les catégories sœurs et choisir leur parent GLPI. Les catégories créées sont masquées du portail jusqu’à validation.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/Categorys?$select=RecId,{{name_field|odataidentifier}}",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "itil_category",
+      "external_object_type": "ivanti_category",
+      "external_id_field": "RecId",
+      "match_field": "name",
+      "field_mappings": [
+        {
+          "source": "{{name_field|odataidentifier}}",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "@literal:{{parent_id}}",
+          "target": "itilcategories_id",
+          "required": true
+        },
+        {
+          "source": "@literal:1",
+          "target": "is_incident",
+          "required": true
+        },
+        {
+          "source": "@literal:0",
+          "target": "is_request",
+          "required": true
+        },
+        {
+          "source": "@literal:0",
+          "target": "is_helpdeskvisible",
+          "required": true
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "name_field",
+          "label": "Champ du libellé confirmé dans les métadonnées",
+          "required": true
+        },
+        {
+          "name": "parent_id",
+          "label": "ID de la catégorie parente GLPI de cette entité (0 = racine)",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "ivanti.request-categories.inbound",
+      "name": "Ivanti → GLPI : catégories ITIL des demandes",
+      "description": "Créer un job par branche de l’arborescence. Filtrer les catégories sœurs et choisir leur parent GLPI. Les catégories créées sont masquées du portail jusqu’à validation.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/{{collection|odataidentifier}}?$select=RecId,{{name_field|odataidentifier}}",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "itil_category",
+      "external_object_type": "ivanti_request_category",
+      "external_id_field": "RecId",
+      "match_field": "name",
+      "field_mappings": [
+        {
+          "source": "{{name_field|odataidentifier}}",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "@literal:{{parent_id}}",
+          "target": "itilcategories_id",
+          "required": true
+        },
+        {
+          "source": "@literal:0",
+          "target": "is_incident",
+          "required": true
+        },
+        {
+          "source": "@literal:1",
+          "target": "is_request",
+          "required": true
+        },
+        {
+          "source": "@literal:0",
+          "target": "is_helpdeskvisible",
+          "required": true
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "collection",
+          "label": "Collection OData des catégories d’offres exposée par le tenant",
+          "required": true
+        },
+        {
+          "name": "name_field",
+          "label": "Champ du libellé confirmé dans les métadonnées",
+          "required": true
+        },
+        {
+          "name": "parent_id",
+          "label": "ID de la catégorie parente GLPI de cette entité (0 = racine)",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "ivanti.incidents.inbound",
+      "name": "Ivanti → GLPI : incidents",
+      "description": "Lot filtré et classé par RecId. Les statuts inconnus sont rejetés. Les pièces jointes sont désactivées par défaut.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/incidents?$select=RecId,IncidentNumber,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid,Category_Valid",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}",
+          "ivanti_download_attachments": false,
+          "ivanti_import_ci_links": false,
+          "ivanti_update_linked_status": false
+        }
+      },
+      "target_itemtype": "ticket",
+      "external_object_type": "ivanti_incident",
+      "external_id_field": "RecId",
+      "match_field": "externalid",
+      "field_mappings": [
+        {
+          "source": "RecId",
+          "target": "externalid",
+          "required": true
+        },
+        {
+          "source": "$",
+          "target": "name",
+          "required": true,
+          "transform": "ivanti_incident_title"
+        },
+        {
+          "source": "Symptom",
+          "target": "content",
+          "required": false,
+          "transform": "ivanti_text"
+        },
+        {
+          "source": "CreatedDateTime",
+          "target": "date",
+          "required": false,
+          "transform": "datetime_glpi"
+        },
+        {
+          "source": "Status",
+          "target": "status",
+          "required": true,
+          "transform": "map:{{status_map}}"
+        },
+        {
+          "source": "@literal:1",
+          "target": "type",
+          "required": true
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "status_map",
+          "label": "Statuts Ivanti → GLPI, p. ex. Logged=1|Active=2|Resolved=5|Closed=6 (valider tous les libellés)",
+          "required": true
+        },
+        {
+          "name": "ivanti_import_ci_links",
+          "label": "Reprendre les liens vers les CI déjà importés (true/false)",
+          "required": true,
+          "default": "false"
+        },
+        {
+          "name": "ivanti_update_linked_status",
+          "label": "Actualiser le statut des tickets déjà liés (true/false)",
+          "required": true,
+          "default": "false"
+        },
+        {
+          "name": "impact_field",
+          "label": "Impact — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "impact_map",
+          "label": "Impact — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "urgency_field",
+          "label": "Urgence — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "urgency_map",
+          "label": "Urgence — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "priority_field",
+          "label": "Priorité — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "priority_map",
+          "label": "Priorité — correspondances Ivanti → GLPI (1 à 6)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        }
+      ]
+    },
+    {
+      "id": "ivanti.requests.inbound",
+      "name": "Ivanti → GLPI : demandes de service",
+      "description": "Lot filtré et classé par RecId. Les statuts inconnus sont rejetés. Les pièces jointes sont désactivées par défaut.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/servicereqs?$select=RecId,ServiceReqNumber,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}",
+          "ivanti_download_attachments": false,
+          "ivanti_request_category_field": "{{category_field|odataidentifier}}",
+          "ivanti_update_linked_status": false
+        }
+      },
+      "target_itemtype": "ticket",
+      "external_object_type": "ivanti_request",
+      "external_id_field": "RecId",
+      "match_field": "externalid",
+      "field_mappings": [
+        {
+          "source": "RecId",
+          "target": "externalid",
+          "required": true
+        },
+        {
+          "source": "$",
+          "target": "name",
+          "required": true,
+          "transform": "ivanti_request_title"
+        },
+        {
+          "source": "Symptom",
+          "target": "content",
+          "required": false,
+          "transform": "ivanti_text"
+        },
+        {
+          "source": "CreatedDateTime",
+          "target": "date",
+          "required": false,
+          "transform": "datetime_glpi"
+        },
+        {
+          "source": "Status",
+          "target": "status",
+          "required": true,
+          "transform": "map:{{status_map}}"
+        },
+        {
+          "source": "@literal:2",
+          "target": "type",
+          "required": true
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "status_map",
+          "label": "Statuts Ivanti → GLPI, p. ex. Logged=1|Active=2|Resolved=5|Closed=6 (valider tous les libellés)",
+          "required": true
+        },
+        {
+          "name": "category_field",
+          "label": "Champ RecId de catégorie de demande exposé par le tenant (RecId pour désactiver le lien)",
+          "required": true,
+          "default": "RecId"
+        },
+        {
+          "name": "ivanti_update_linked_status",
+          "label": "Actualiser le statut des tickets déjà liés (true/false)",
+          "required": true,
+          "default": "false"
+        },
+        {
+          "name": "impact_field",
+          "label": "Impact — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "impact_map",
+          "label": "Impact — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "urgency_field",
+          "label": "Urgence — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "urgency_map",
+          "label": "Urgence — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "priority_field",
+          "label": "Priorité — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "priority_map",
+          "label": "Priorité — correspondances Ivanti → GLPI (1 à 6)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        }
+      ]
+    },
+    {
+      "id": "ivanti.computers.inbound",
+      "name": "Ivanti → GLPI : ordinateurs et serveurs",
+      "description": "Confirmer la collection de CI, le champ du nom et un filtre limité à cette famille de matériel. Les numéros de série vides ou ambigus sont rejetés.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/{{collection|odataidentifier}}?$select=RecId,SerialNumber,{{name_field|odataidentifier}}",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "computer",
+      "external_object_type": "ivanti_ci",
+      "external_id_field": "RecId",
+      "match_field": "serial",
+      "field_mappings": [
+        {
+          "source": "SerialNumber",
+          "target": "serial",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "{{name_field|odataidentifier}}",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "collection",
+          "label": "Collection de CI confirmée sur le tenant (p. ex. CIs)",
+          "required": true
+        },
+        {
+          "name": "name_field",
+          "label": "Champ du nom dans le schéma de ce sous-type",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "ivanti.printers.inbound",
+      "name": "Ivanti → GLPI : imprimantes",
+      "description": "Confirmer la collection de CI, le champ du nom et un filtre limité à cette famille de matériel. Les numéros de série vides ou ambigus sont rejetés.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/{{collection|odataidentifier}}?$select=RecId,SerialNumber,{{name_field|odataidentifier}}",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "printer",
+      "external_object_type": "ivanti_ci",
+      "external_id_field": "RecId",
+      "match_field": "serial",
+      "field_mappings": [
+        {
+          "source": "SerialNumber",
+          "target": "serial",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "{{name_field|odataidentifier}}",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "collection",
+          "label": "Collection de CI confirmée sur le tenant (p. ex. CIs)",
+          "required": true
+        },
+        {
+          "name": "name_field",
+          "label": "Champ du nom dans le schéma de ce sous-type",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "ivanti.network-equipment.inbound",
+      "name": "Ivanti → GLPI : équipements réseau",
+      "description": "Confirmer la collection de CI, le champ du nom et un filtre limité à cette famille de matériel. Les numéros de série vides ou ambigus sont rejetés.",
+      "direction": "inbound",
+      "trigger_type": "polling",
+      "resource_path": "/api/odata/businessobject/{{collection|odataidentifier}}?$select=RecId,SerialNumber,{{name_field|odataidentifier}}",
+      "collection_path": "value",
+      "pagination": {
+        "type": "count_offset",
+        "options": {
+          "offset_request_parameter": "$skip",
+          "page_size": "25",
+          "continue_until_empty": true,
+          "ivanti_filter": "{{filter}}"
+        }
+      },
+      "target_itemtype": "network_equipment",
+      "external_object_type": "ivanti_ci",
+      "external_id_field": "RecId",
+      "match_field": "serial",
+      "field_mappings": [
+        {
+          "source": "SerialNumber",
+          "target": "serial",
+          "required": true,
+          "transform": "trim"
+        },
+        {
+          "source": "{{name_field|odataidentifier}}",
+          "target": "name",
+          "required": true,
+          "transform": "trim"
+        }
+      ],
+      "parameters": [
+        {
+          "name": "filter",
+          "label": "Filtre OData de périmètre (ex. RecId eq '…' pour le premier essai)",
+          "required": true
+        },
+        {
+          "name": "collection",
+          "label": "Collection de CI confirmée sur le tenant (p. ex. CIs)",
+          "required": true
+        },
+        {
+          "name": "name_field",
+          "label": "Champ du nom dans le schéma de ce sous-type",
+          "required": true
+        }
+      ]
+    }
+  ]
+}

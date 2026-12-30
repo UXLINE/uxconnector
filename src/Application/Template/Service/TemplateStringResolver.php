@@ -49,6 +49,8 @@ final class TemplateStringResolver
                 foreach ($filters as $filter) {
                     $value = match (strtolower($filter)) {
                         'urlencode' => rawurlencode($value),
+                        'odataidentifier' => preg_match('/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?$/D', $value) === 1
+                            ? $value : throw new \InvalidArgumentException('Invalid OData identifier.'),
                         'upper' => function_exists('mb_strtoupper') ? \mb_strtoupper($value) : strtoupper($value),
                         'lower' => function_exists('mb_strtolower') ? \mb_strtolower($value) : strtolower($value),
                         default => throw new \InvalidArgumentException(sprintf(

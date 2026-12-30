@@ -72,6 +72,11 @@ final class CreateSyncJobService
 
         $this->entityAccess?->assertStrategy($command->entityAssignmentStrategy);
         $this->assertAuthConfigExists($command->authConfigReference->value());
+        if (str_starts_with($command->templateId ?? '', 'ivanti.')) {
+            IvantiJobConfiguration::check($command->templateId, $command, $this->authConfigRepository->findById(
+                new AuthConfigId($command->authConfigReference->value()),
+            ));
+        }
         (new BuiltinTemplateTargetPolicy())->assertAllowed($command->templateId, $command->targetItemtype);
         (new OutboundRuntimeValueResolver())->assertConfiguration($command->outboundConfig);
         if ($command->direction->readsFromExternalSystem()) {

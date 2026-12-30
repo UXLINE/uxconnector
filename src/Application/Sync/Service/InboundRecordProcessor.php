@@ -8,6 +8,7 @@ use GlpiPlugin\Uxconnector\Application\Sync\DTO\BatchProcessResult;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\InboundBatchProcessorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\ExecutionAwareBatchProcessorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\InboundRecordPostProcessorInterface;
+use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingBatchReportInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingDiagnosticInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncFailure;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
@@ -52,7 +53,8 @@ final class InboundRecordProcessor
         ?SyncExecutionId $executionId = null,
         int $page = 0,
         ?string $cursor = null,
-        ?\Closure $beforeRecord = null
+        ?\Closure $beforeRecord = null,
+        bool $retry = false
     ): BatchProcessResult {
         foreach ($this->batchProcessors as $batchProcessor) {
             if ($batchProcessor instanceof InboundBatchProcessorInterface && $batchProcessor->supports($syncJob)) {
@@ -70,6 +72,36 @@ final class InboundRecordProcessor
             }
         }
 
+        $processors = [];
+        foreach ($this->postProcessors as $processor) {
+            if ($processor instanceof InboundRecordPostProcessorInterface && $processor->supports($syncJob)) {
+                $processors[] = $processor;
+            }
+        }
+        try {
+            return $this->processRecords($processors, $syncJob, $items, $executionId, $page, $cursor, $beforeRecord);
+        } finally {
+            foreach ($processors as $processor) {
+                if ($processor instanceof PostProcessingBatchReportInterface) {
+                    $processor->reportBatch($syncJob, $executionId, $page, $retry);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<InboundRecordPostProcessorInterface> $processors
+     * @param list<mixed> $items
+     */
+    private function processRecords(
+        array $processors,
+        SyncJob $syncJob,
+        array $items,
+        ?SyncExecutionId $executionId,
+        int $page,
+        ?string $cursor,
+        ?\Closure $beforeRecord
+    ): BatchProcessResult {
         $syncJobId = $syncJob->id();
         if ($syncJobId === null) {
             throw new \RuntimeException('Cannot process records for a SyncJob without a persisted identifier.');
@@ -101,7 +133,8 @@ final class InboundRecordProcessor
 
             $rawExternalId = $this->jsonPathReader->read($item, $syncJob->externalIdField()->value());
             $externalIdValue = is_scalar($rawExternalId) ? trim((string) $rawExternalId) : '';
-            if ($externalIdValue === '') {
+            $ivanti = str_starts_with($syncJob->templateId() ?? '', 'ivanti.');
+            if ($externalIdValue === '' || ($ivanti && (!is_string($rawExternalId) || !preg_match('/^[0-9a-f]{32}$/iD', $rawExternalId)))) {
                 $failed++;
                 $this->recordFailure(
                     $executionId,
@@ -111,7 +144,7 @@ final class InboundRecordProcessor
                     'upsert',
                     SyncErrorCategory::VALIDATION,
                     'MISSING_EXTERNAL_ID',
-                    'Required external identifier is missing.',
+                    $ivanti ? 'A valid Ivanti RecId is required.' : 'Required external identifier is missing.',
                     null,
                     $page,
                     $cursor,
@@ -188,12 +221,13 @@ final class InboundRecordProcessor
                     $externalId,
                     $syncJob->externalObjectType(),
                     $entitiesId,
-                    $syncJob->templateId() === 'zendesk.tickets.delta.inbound'
+                    ($syncJob->templateId() === 'zendesk.tickets.delta.inbound'
                         && in_array(
                             $item['status'] ?? null,
                             ['new', 'open', 'pending', 'hold', 'solved', 'closed'],
                             true
-                        ),
+                        )) || (in_array($syncJob->templateId(), ['ivanti.incidents.inbound', 'ivanti.requests.inbound'], true)
+                            && $syncJob->paginationConfig()->option('ivanti_update_linked_status') === true),
                 ), $mappedFields);
 
                 $action = $this->itemWriter instanceof ActionAwareSyncItemWriterInterface
@@ -228,14 +262,7 @@ final class InboundRecordProcessor
                 }
 
                 $recordWarnings = 0;
-                foreach ($this->postProcessors as $postProcessor) {
-                    if (
-                        !$postProcessor instanceof InboundRecordPostProcessorInterface || !$postProcessor->supports(
-                            $syncJob
-                        )
-                    ) {
-                        continue;
-                    }
+                foreach ($processors as $postProcessor) {
                     if (!$postProcessor->process($syncJob, $item, $externalId)) {
                         $recordWarnings++;
                         $warnings++;
@@ -303,6 +330,11 @@ final class InboundRecordProcessor
     ): void {
         if ($executionId === null || $this->failureRepository === null || $syncJob->id() === null) {
             return;
+        }
+        // Ivanti retries fetch a fresh, scoped projection by RecId. Avoid storing
+        // raw ticket text, inline media or unexpected fields in failure records.
+        if (str_starts_with($syncJob->templateId() ?? '', 'ivanti.')) {
+            $item = null;
         }
         $label = null;
         if ($item !== null) {

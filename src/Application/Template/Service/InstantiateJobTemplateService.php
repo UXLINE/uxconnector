@@ -8,6 +8,7 @@ use GlpiPlugin\Uxconnector\Application\Sync\Command\ActivateSyncJobCommand;
 use GlpiPlugin\Uxconnector\Application\Sync\Command\CreateSyncJobCommand;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\ActivateSyncJobService;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\CreateSyncJobService;
+use GlpiPlugin\Uxconnector\Application\Sync\Service\IvantiJobConfiguration;
 use GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\ValueObject\AuthConfigId;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\InteractionTrigger;
@@ -106,6 +107,10 @@ final class InstantiateJobTemplateService
             );
         }
 
+        if ($connectorId === 'ivanti' && $fixedEntityId === null) {
+            throw new \InvalidArgumentException('Select the target GLPI entity for this Ivanti import.');
+        }
+
         $resolvedParams = $this->resolver->resolveParameters($template->parameters, $parameters);
         $resolvedPagination = $this->resolver->resolveRecursive($template->pagination, $resolvedParams);
         $resolvedMappings = $this->resolver->resolveRecursive($template->fieldMappings, $resolvedParams);
@@ -131,6 +136,33 @@ final class InstantiateJobTemplateService
 
         $paginationType = (string) ($resolvedPagination['type'] ?? 'none');
         $paginationOptions = is_array($resolvedPagination['options'] ?? null) ? $resolvedPagination['options'] : [];
+
+        if (in_array($template->id, ['ivanti.incidents.inbound', 'ivanti.requests.inbound'], true)) {
+            foreach (array_keys(IvantiJobConfiguration::TICKET_LEVELS) as $field) {
+                $source = $resolvedParams[$field . '_field'] ?? '';
+                $table = $resolvedParams[$field . '_map'] ?? '';
+                if ($source === '' && $table === '') {
+                    continue;
+                }
+                if ($source === '' || $table === '') {
+                    throw new \InvalidArgumentException("Ivanti $field requires both the source field and its value table.");
+                }
+                $fieldMappings[] = new FieldMapping($source, $field, true, 'map:' . $table);
+            }
+            $paginationOptions['ivanti_update_linked_status'] = match ($resolvedParams['ivanti_update_linked_status'] ?? 'false') {
+                'true' => true,
+                'false' => false,
+                default => throw new \InvalidArgumentException('Ivanti linked ticket status update must be true or false.'),
+            };
+        }
+
+        if ($template->id === 'ivanti.incidents.inbound') {
+            $paginationOptions['ivanti_import_ci_links'] = match ($resolvedParams['ivanti_import_ci_links'] ?? 'false') {
+                'true' => true,
+                'false' => false,
+                default => throw new \InvalidArgumentException('Ivanti CI link import must be true or false.'),
+            };
+        }
 
         $job = $this->createSyncJob->execute(new CreateSyncJobCommand(
             new SyncJobName($this->resolver->resolveString($template->name, $resolvedParams)),

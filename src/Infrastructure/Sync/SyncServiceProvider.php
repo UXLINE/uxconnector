@@ -47,6 +47,8 @@ use GlpiPlugin\Uxconnector\Application\Sync\Service\RunActiveSyncJobsService;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\RunQueuedExecutionsService;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\SyncJobExecutorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\UpdateSyncJobService;
+use GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpEngineInterface;
+use GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\InteractionTrigger;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\SyncJobStatus;
 use GlpiPlugin\Uxconnector\Domain\Sync\Policy\TargetFieldPolicy;
@@ -69,6 +71,13 @@ use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\LegacyLocationProfileCatalo
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\LegacyLocationProfilePathResolver;
 use GlpiPlugin\Uxconnector\Infrastructure\Shared\Event\SynchronousEventDispatcher;
 use GlpiPlugin\Uxconnector\Infrastructure\Shared\Persistence\GlpiTransactionManager;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiAttachmentImporter;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiJournalReader;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiListPathResolver;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiRetrySourceRecordRefresher;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTeamMembershipProcessor;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketPostProcessor;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketRelations;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Fields\FieldsTargetCatalog;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Lock\MySqlExecutionMutex;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Lock\MySqlSyncWorkLock;
@@ -238,13 +247,16 @@ final class SyncServiceProvider
 
     public static function processQueuedFailureRetriesService(): ProcessQueuedFailureRetriesService
     {
+        $authConfigs = EngineServiceProvider::authConfigRepository();
+        $http = EngineServiceProvider::httpEngine();
         return new ProcessQueuedFailureRetriesService(
             self::syncFailureRepository(),
             self::syncJobRepository(),
             self::inboundRecordProcessor(),
-            new ZendeskRetrySourceRecordRefresher(
-                EngineServiceProvider::authConfigRepository(),
-                EngineServiceProvider::httpEngine(),
+            new IvantiRetrySourceRecordRefresher(
+                $authConfigs,
+                $http,
+                new ZendeskRetrySourceRecordRefresher($authConfigs, $http),
             ),
             new MySqlSyncWorkLock($GLOBALS['DB']),
             self::syncExecutionRepository(),
@@ -317,6 +329,8 @@ final class SyncServiceProvider
                 $objectLinks,
                 [
                     $zendeskPostProcessor,
+                    self::ivantiTicketProcessor($objectLinks, $authConfigs, $httpEngine),
+                    new IvantiTeamMembershipProcessor($objectLinks, $authConfigs, $httpEngine),
                     new GlpiAssetReferencePostProcessor($GLOBALS['DB'], $objectLinks),
                 ],
                 [$zendeskTopicBatchProcessor, $indigoTelecomProcessor, $indigoNetworkProcessor,
@@ -324,7 +338,8 @@ final class SyncServiceProvider
                 self::syncFailureRepository(),
             ),
             self::syncCheckpointRepository(),
-            [new GlpiRestV1TelecomLocationResourcePathResolver($glpiRestLocationCatalog),
+            [new IvantiListPathResolver(),
+                new GlpiRestV1TelecomLocationResourcePathResolver($glpiRestLocationCatalog),
                 new LegacyLocationProfilePathResolver($profileCatalog)],
             [$zendeskTopicBatchProcessor],
             self::stopRequestRepository(),
@@ -423,6 +438,19 @@ final class SyncServiceProvider
         );
     }
 
+    private static function ivantiTicketProcessor(
+        ObjectLinkRepositoryInterface $objectLinks,
+        AuthConfigRepositoryInterface $connections,
+        HttpEngineInterface $http,
+    ): IvantiTicketPostProcessor {
+        $transaction = new GlpiTransactionManager($GLOBALS['DB']);
+        return new IvantiTicketPostProcessor(
+            $objectLinks, $connections, new IvantiJournalReader($http),
+            new IvantiAttachmentImporter($http, $objectLinks, $transaction, self::syncJobRepository()),
+            new IvantiTicketRelations($objectLinks, $http), $transaction,
+        );
+    }
+
     public static function inboundRecordProcessor(): InboundRecordProcessor
     {
         $objectLinks = self::objectLinkRepository();
@@ -445,6 +473,8 @@ final class SyncServiceProvider
                     $topicCatalog,
                     $topicCategories,
                 ),
+                self::ivantiTicketProcessor($objectLinks, $authConfigs, $httpEngine),
+                new IvantiTeamMembershipProcessor($objectLinks, $authConfigs, $httpEngine),
                 new GlpiAssetReferencePostProcessor($GLOBALS['DB'], $objectLinks),
             ],
             [new ZendeskTopicCategoryBatchProcessor($topicCatalog, $topicCategories)],

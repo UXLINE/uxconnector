@@ -14,7 +14,7 @@ use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\PaginationConfig;
  * were actually returned, and stops as soon as a page is shorter than the
  * configured page size. This matches the GLPI 11 High-Level API list endpoints
  * (for example /Assets/Computer?start=0&limit=100), where the payload itself is
- * the collection.
+ * the collection. APIs with a server-side page cap can continue until an empty page.
  */
 final class CountOffsetPaginationStrategy implements PaginationStrategyInterface
 {
@@ -31,7 +31,8 @@ final class CountOffsetPaginationStrategy implements PaginationStrategyInterface
             throw new \RuntimeException('Count-offset pagination page size must be greater than zero.');
         }
 
-        if ($pageItemCount === 0 || $pageItemCount < $pageSize) {
+        $shortPageIsFinal = $this->config->option('continue_until_empty') !== true;
+        if ($pageItemCount === 0 || ($shortPageIsFinal && $pageItemCount < $pageSize)) {
             return null;
         }
 

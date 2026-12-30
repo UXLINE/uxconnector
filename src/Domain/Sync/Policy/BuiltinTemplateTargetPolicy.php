@@ -26,7 +26,16 @@ use GlpiPlugin\Uxconnector\Domain\Sync\Enum\TargetItemtype;
 final class BuiltinTemplateTargetPolicy
 {
     /** @var array<string, TargetItemtype> */
-    private const ZENDESK_TARGETS = [
+    private const TARGETS = [
+        'ivanti.employees.inbound' => TargetItemtype::USER,
+        'ivanti.teams.inbound' => TargetItemtype::GROUP,
+        'ivanti.categories.inbound' => TargetItemtype::ITIL_CATEGORY,
+        'ivanti.request-categories.inbound' => TargetItemtype::ITIL_CATEGORY,
+        'ivanti.incidents.inbound' => TargetItemtype::TICKET,
+        'ivanti.requests.inbound' => TargetItemtype::TICKET,
+        'ivanti.computers.inbound' => TargetItemtype::COMPUTER,
+        'ivanti.printers.inbound' => TargetItemtype::PRINTER,
+        'ivanti.network-equipment.inbound' => TargetItemtype::NETWORK_EQUIPMENT,
         'zendesk.users.bootstrap' => TargetItemtype::USER,
         'zendesk.groups.bootstrap' => TargetItemtype::GROUP,
         'zendesk.organizations.bootstrap' => TargetItemtype::ENTITY,
@@ -43,11 +52,11 @@ final class BuiltinTemplateTargetPolicy
 
     public function assertAllowed(?string $templateId, TargetItemtype $target): void
     {
-        if ($templateId === null || !isset(self::ZENDESK_TARGETS[$templateId])) {
+        if ($templateId === null || !isset(self::TARGETS[$templateId])) {
             return;
         }
 
-        $expected = self::ZENDESK_TARGETS[$templateId];
+        $expected = self::TARGETS[$templateId];
         if ($target !== $expected) {
             throw new \DomainException(sprintf(
                 'Built-in template "%s" is locked to target "%s" and cannot target "%s".',

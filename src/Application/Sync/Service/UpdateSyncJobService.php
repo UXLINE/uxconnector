@@ -54,6 +54,11 @@ final class UpdateSyncJobService
             );
         }
 
+        $template = $syncJob->templateId() ?? '';
+        if (str_starts_with($template, 'ivanti.')) {
+            IvantiJobConfiguration::check($template, $command, $authConfig);
+        }
+
         (new BuiltinTemplateTargetPolicy())->assertAllowed($syncJob->templateId(), $command->targetItemtype);
         (new OutboundRuntimeValueResolver())->assertConfiguration($command->outboundConfig);
 
