@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace GlpiPlugin\Uxconnector\Infrastructure\Ivanti;
 
-use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\InboundRecordPostProcessorInterface;
+use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingBatchReportInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingDiagnosticInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\ValueObject\AuthConfigId;
@@ -19,8 +19,9 @@ use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\TargetItemtype;
 use GlpiPlugin\Uxconnector\Domain\Sync\Repository\ObjectLinkRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\ExternalId;
+use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\SyncExecutionId;
 
-final class IvantiTicketPostProcessor implements InboundRecordPostProcessorInterface, PostProcessingDiagnosticInterface
+final class IvantiTicketPostProcessor implements PostProcessingBatchReportInterface, PostProcessingDiagnosticInterface
 {
     private string $warning = '';
     private string $detail = '';
@@ -161,6 +162,26 @@ final class IvantiTicketPostProcessor implements InboundRecordPostProcessorInter
             $this->warning = $code;
             $this->detail = $detail;
         }
+    }
+
+    public function reportBatch(SyncJob $job, ?SyncExecutionId $executionId, int $page, bool $retry): void
+    {
+        $entry = [
+            'job' => $job->id()?->value(),
+            'execution' => $executionId?->value(),
+            'page' => $page,
+            'pass' => $retry ? 'retry' : 'poll',
+        ] + $this->attachments->takeStatistics();
+        // One numeric summary per attempt, without filenames, ticket text or filter values.
+        $message = json_encode($entry, JSON_THROW_ON_ERROR);
+        try {
+            if (\Toolbox::logInFile('uxconnector-ivanti', $message . "\n", true, false)) {
+                return;
+            }
+        } catch (\Exception) {
+            // A log write must not mask a batch interruption or invalidate committed GLPI changes.
+        }
+        error_log('UXConnector Ivanti attachment counters ' . $message);
     }
 
     public function lastErrorCode(): string

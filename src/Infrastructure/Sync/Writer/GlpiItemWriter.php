@@ -196,6 +196,23 @@ final class GlpiItemWriter implements ActionAwareSyncItemWriterInterface
             $data['entities_id'] = $context->entitiesId;
         }
 
+        if (
+            $context->itemtype === TargetItemtype::TICKET
+            && in_array($context->externalObjectType, ['ivanti_incident', 'ivanti_request'], true)
+        ) {
+            $recId = $context->externalId->value();
+            if ($context->matchField->value() !== 'externalid' || preg_match('/^[a-f0-9]{32}$/iD', $recId) !== 1) {
+                throw new \RuntimeException('Invalid Ivanti ticket identity.');
+            }
+            // Native reconciliation also needs the connection and type when no ObjectLink exists yet.
+            $data['externalid'] = sprintf(
+                'ivanti:%d:%s:%s',
+                $context->authConfigReference->value(),
+                $context->externalObjectType,
+                strtolower($recId),
+            );
+        }
+
         if ($this->isIvantiCategory($context)) {
             $parentId = filter_var($data['itilcategories_id'] ?? null, FILTER_VALIDATE_INT);
             if ($parentId === false || $parentId < 0 || $context->entitiesId === null

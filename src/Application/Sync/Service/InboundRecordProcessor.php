@@ -8,6 +8,7 @@ use GlpiPlugin\Uxconnector\Application\Sync\DTO\BatchProcessResult;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\InboundBatchProcessorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\ExecutionAwareBatchProcessorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\InboundRecordPostProcessorInterface;
+use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingBatchReportInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\PostProcessing\PostProcessingDiagnosticInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncFailure;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
@@ -52,7 +53,8 @@ final class InboundRecordProcessor
         ?SyncExecutionId $executionId = null,
         int $page = 0,
         ?string $cursor = null,
-        ?\Closure $beforeRecord = null
+        ?\Closure $beforeRecord = null,
+        bool $retry = false
     ): BatchProcessResult {
         foreach ($this->batchProcessors as $batchProcessor) {
             if ($batchProcessor instanceof InboundBatchProcessorInterface && $batchProcessor->supports($syncJob)) {
@@ -70,6 +72,36 @@ final class InboundRecordProcessor
             }
         }
 
+        $processors = [];
+        foreach ($this->postProcessors as $processor) {
+            if ($processor instanceof InboundRecordPostProcessorInterface && $processor->supports($syncJob)) {
+                $processors[] = $processor;
+            }
+        }
+        try {
+            return $this->processRecords($processors, $syncJob, $items, $executionId, $page, $cursor, $beforeRecord);
+        } finally {
+            foreach ($processors as $processor) {
+                if ($processor instanceof PostProcessingBatchReportInterface) {
+                    $processor->reportBatch($syncJob, $executionId, $page, $retry);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<InboundRecordPostProcessorInterface> $processors
+     * @param list<mixed> $items
+     */
+    private function processRecords(
+        array $processors,
+        SyncJob $syncJob,
+        array $items,
+        ?SyncExecutionId $executionId,
+        int $page,
+        ?string $cursor,
+        ?\Closure $beforeRecord
+    ): BatchProcessResult {
         $syncJobId = $syncJob->id();
         if ($syncJobId === null) {
             throw new \RuntimeException('Cannot process records for a SyncJob without a persisted identifier.');
@@ -230,14 +262,7 @@ final class InboundRecordProcessor
                 }
 
                 $recordWarnings = 0;
-                foreach ($this->postProcessors as $postProcessor) {
-                    if (
-                        !$postProcessor instanceof InboundRecordPostProcessorInterface || !$postProcessor->supports(
-                            $syncJob
-                        )
-                    ) {
-                        continue;
-                    }
+                foreach ($processors as $postProcessor) {
                     if (!$postProcessor->process($syncJob, $item, $externalId)) {
                         $recordWarnings++;
                         $warnings++;

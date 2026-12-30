@@ -6,6 +6,7 @@ namespace GlpiPlugin\Uxconnector\Infrastructure\Template;
 
 use GlpiPlugin\Uxconnector\Application\Sync\Transform\FieldTransformInterface;
 use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTextTransform;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketTitleTransform;
 use GlpiPlugin\Uxconnector\Infrastructure\Template\Transform\JiraAdfToTextTransform;
 
 /**
@@ -20,6 +21,8 @@ final class TemplateFieldTransformProvider
         return [
             new JiraAdfToTextTransform(),
             new IvantiTextTransform(),
+            new IvantiTicketTitleTransform(serviceRequest: false),
+            new IvantiTicketTitleTransform(serviceRequest: true),
         ];
     }
 }

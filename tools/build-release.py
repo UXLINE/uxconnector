@@ -48,6 +48,7 @@ DOCUMENTS = (
     'docs/releases/RELEASE_NOTES_2.18.39.md',
     'docs/releases/RELEASE_NOTES_2.18.40.md',
     'docs/Ivanti_Neurons_ITSM.md',
+    'docs/UXConnector_Ivanti_Recette.postman_collection.json',
 )
 
 

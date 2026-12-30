@@ -20,6 +20,7 @@ use GlpiPlugin\Uxconnector\Domain\Sync\Entity\ObjectLink;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\TargetItemtype;
 use GlpiPlugin\Uxconnector\Domain\Sync\Repository\ObjectLinkRepositoryInterface;
+use GlpiPlugin\Uxconnector\Domain\Sync\Repository\SyncJobRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\ExternalId;
 use ITILFollowup;
 use Symfony\Component\Mime\MimeTypes;
@@ -33,13 +34,30 @@ final class IvantiAttachmentImporter
     private const ENGINE_MAX_BYTES = 10 * 1024 * 1024;
     private const PRIVATE_FOLLOWUP = 'ivanti_attachment_followup';
     private const DOCUMENT = 'ivanti_attachment_document';
+    private const ZERO_STATISTICS = [
+        'added' => 0, 'already_linked' => 0, 'rejected' => 0, 'errors' => 0,
+        'received_bytes' => 0, 'imported_bytes' => 0,
+    ];
+    private array $statistics = self::ZERO_STATISTICS;
     private string $error = '';
 
     public function __construct(
         private readonly HttpEngineInterface $http,
         private readonly ObjectLinkRepositoryInterface $links,
-        private readonly TransactionManagerInterface $transaction
+        private readonly TransactionManagerInterface $transaction,
+        private readonly SyncJobRepositoryInterface $jobs,
     ) {
+    }
+
+    /**
+     * Drain counters once for each polling page or individual retry.
+     * @return array<string,int>
+     */
+    public function takeStatistics(): array
+    {
+        $statistics = $this->statistics;
+        $this->statistics = self::ZERO_STATISTICS;
+        return $statistics;
     }
 
     public function lastErrorCode(): string
@@ -74,6 +92,7 @@ final class IvantiAttachmentImporter
             || !empty($ticket->fields['is_deleted']) || !empty($ticket->fields['is_template'])
             || ($followup !== null && !self::belongsToTicket($followup, $ticket))
         ) {
+            ++$this->statistics['errors'];
             $this->error = 'Invalid Ivanti connection, source identifier or target parent.';
             return false;
         }
@@ -88,11 +107,15 @@ final class IvantiAttachmentImporter
             $target = $followup ?? $ticket;
             if ($link?->itemtype() !== ($followup === null ? TargetItemtype::TICKET : TargetItemtype::ITIL_FOLLOWUP)
                 || $link->itemId() !== (int) $target->getID()) {
+                ++$this->statistics['errors'];
                 $this->error = 'Ivanti attachment parent is outside the reconciled target.';
                 return false;
             }
 
             do {
+                if (!$this->transferEnabled($job)) {
+                    break;
+                }
                 $response = $this->http->execute($auth, new HttpRequest(
                     HttpMethod::GET,
                     '/api/odata/businessobject/attachments',
@@ -123,7 +146,8 @@ final class IvantiAttachmentImporter
                     $seen[strtolower($id)] = true;
                     try {
                         $this->importFile($job, $auth, $parentRecId, $id, $row['ATTACHNAME'] ?? null, $ticket, $followup);
-                    } catch (\Throwable) {
+                    } catch (\Throwable $e) {
+                        ++$this->statistics[$e instanceof IvantiAttachmentRejected ? 'rejected' : 'errors'];
                         // Only the source identifier is diagnostic data. Never report filenames, URLs or response bodies.
                         if ($this->error === '') {
                             $this->error = 'Check file type, size, source response or GLPI link for Ivanti attachment ' . $id . '.';
@@ -133,9 +157,25 @@ final class IvantiAttachmentImporter
                 // Follow only our own offset. Ivanti may return fewer rows than requested.
             } while ($rows !== []);
         } catch (\Throwable) {
+            ++$this->statistics['errors'];
             $this->error = 'Could not enumerate Ivanti attachments for parent ' . $parentRecId . '.';
         }
         return $this->error === '';
+    }
+
+    /** A running worker or queued retry may hold an older copy of the job. */
+    private function transferEnabled(SyncJob $job): bool
+    {
+        $id = $job->id();
+        $current = $id === null ? null : $this->jobs->findById($id);
+        return $current !== null && $current->paginationConfig()->option('ivanti_download_attachments') === true
+            && $current->id()?->value() === $id->value()
+            && $current->templateId() === $job->templateId() && $current->direction() === $job->direction()
+            && $current->externalObjectType() === $job->externalObjectType() && $current->targetItemtype() === $job->targetItemtype()
+            && $current->authConfigReference()->value() === $job->authConfigReference()->value()
+            && $current->entityAssignmentStrategy()?->fixedEntityId() === $job->entityAssignmentStrategy()?->fixedEntityId()
+            && $current->resourcePath()->value() === $job->resourcePath()->value()
+            && $current->paginationConfig()->option('ivanti_filter') === $job->paginationConfig()->option('ivanti_filter');
     }
 
     private static function validRecId(mixed $id): bool
@@ -175,6 +215,7 @@ final class IvantiAttachmentImporter
             ) {
                 throw new \UnexpectedValueException();
             }
+            ++$this->statistics['already_linked'];
             return;
         }
         if (
@@ -183,7 +224,10 @@ final class IvantiAttachmentImporter
             || !preg_match('/\.([a-z0-9]{1,12})$/iD', $name, $match)
             || !Document::isValidDoc($name)
         ) {
-            throw new \UnexpectedValueException();
+            throw new IvantiAttachmentRejected();
+        }
+        if (!$this->transferEnabled($job)) {
+            return;
         }
         $response = $this->http->execute($auth, new HttpRequest(
             HttpMethod::GET,
@@ -192,8 +236,13 @@ final class IvantiAttachmentImporter
             ['ID' => $id],
         ));
         $limit = min(self::ENGINE_MAX_BYTES, (int) ($GLOBALS['CFG_GLPI']['document_max_size'] ?? 0) * 1024 * 1024);
-        if ($response->statusCode !== 200 || $response->body === '' || strlen($response->body) > $limit) {
+        if ($response->statusCode !== 200 || $response->body === '') {
             throw new \UnexpectedValueException();
+        }
+        $bytes = strlen($response->body);
+        $this->statistics['received_bytes'] += $bytes;
+        if ($bytes > $limit) {
+            throw new IvantiAttachmentRejected();
         }
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($response->body);
         $extension = strtolower($match[1]);
@@ -201,7 +250,7 @@ final class IvantiAttachmentImporter
             !is_string($mime) || in_array($mime, ['text/html', 'application/xhtml+xml', 'image/svg+xml'], true)
             || preg_match('/^\s*<(?:!doctype\s+html|html)\b/i', substr($response->body, 0, 512)) === 1
         ) {
-            throw new \UnexpectedValueException();
+            throw new IvantiAttachmentRejected();
         }
         $prefix = 'uxc-iv-' . bin2hex(random_bytes(12)) . '-';
         $temporary = $prefix . $name;
@@ -220,11 +269,11 @@ final class IvantiAttachmentImporter
                 fclose($file);
             }
             if (!$this->acceptsContent($path, $extension, $mime)) {
-                throw new \UnexpectedValueException();
+                throw new IvantiAttachmentRejected();
             }
             $blocked = new Document();
             if ($blocked->getFromDBByCrit(['entities_id' => $entity, 'sha1sum' => sha1_file($path), 'is_blacklisted' => 1])) {
-                throw new \UnexpectedValueException();
+                throw new IvantiAttachmentRejected();
             }
             $this->transaction->begin();
             try {
@@ -250,6 +299,8 @@ final class IvantiAttachmentImporter
                     self::DOCUMENT
                 ));
                 $this->transaction->commit();
+                ++$this->statistics['added'];
+                $this->statistics['imported_bytes'] += $bytes;
             } catch (\Throwable $e) {
                 $this->transaction->rollback();
                 throw $e;

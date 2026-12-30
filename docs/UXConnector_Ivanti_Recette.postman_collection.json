@@ -1,0 +1,565 @@
+{
+  "info": {
+    "name": "UXConnector · Recette des lectures Ivanti Neurons for ITSM",
+    "description": "## Recette en lecture seule\nTester un tenant Ivanti Neurons for ITSM depuis Postman Desktop récent, dans Local View. Cette collection interroge uniquement Ivanti. Les contrôles GLPI et UXConnector se font ensuite dans la préproduction du projet.\n\n1. Dans les variables de **cette collection**, renseigner `ivanti_base_url` avec l’URL HTTPS exacte de l’application Ivanti, sans barre finale (chemin virtuel possible, tel que /HEAT).\n2. Dans **Postman Local Vault**, ajouter le secret `ivanti_rest_api_key` avec la Reference ID de la clé Ivanti de lecture et fixer **Allowed domains** au seul nom d’hôte du tenant. La clé reste dans le coffre, les scripts ne la lisent pas. Les requêtes exigent un certificat valide et ne suivent aucune redirection.\n3. Laisser `ivanti_download_attachments` à `false`. Lancer la collection localement. Les trois premières requêtes lisent le schéma des incidents, un schéma complémentaire et les champs sélectionnés d’un incident. Choisir le schéma complémentaire avec ivanti_schema_collection. Un 403 ou un 404 impose de vérifier le rôle ou le nom technique sur le tenant. Les deux requêtes PJ doivent apparaître ignorées ; le serveur ne reçoit aucun appel PJ.\n4. Pour la recette positive, choisir un parent de test qui contient des fichiers connus. Renseigner `ivanti_parent_recid` avec son RecId (ticket ou journal) et saisir exactement `true` dans la variable de collection `ivanti_download_attachments`. Exécuter « Lister les identifiants des PJ ». La réponse ne contient que les identifiants de PJ et de parent. Une page comprend au plus 100 lignes ; augmenter `ivanti_attachment_skip` de 100 si nécessaire.\n5. Copier le RecId de **l’une des PJ de la réponse** dans `ivanti_attachment_recid`. Dans le **Collection Runner local**, exécuter dans l’ordre les requêtes de liste et de lecture du fichier, sur la même page et dans la même itération. La dernière requête exige que le précédent résultat confirme le couple parent–PJ ; elle est ignorée si elle est envoyée seule. Le fichier est reçu dans la réponse Postman. Si le type ou le contenu ne correspond pas au fichier attendu, interrompre la recette et vérifier la sémantique du RecId sur le tenant. Refaire le test avec une seconde PJ puis avec un journal.\n6. Remettre `ivanti_download_attachments` à `false` et rejouer le test négatif. Le réglage agit uniquement sur cette collection de recette.\n\nLa vue locale conserve les opérations sur le poste. Utiliser de petits fichiers de recette et comparer le contenu ou la taille au fichier source. Aucun exemple de réponse ou secret n’est inclus dans le JSON.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "ivanti_base_url",
+      "value": "",
+      "type": "string",
+      "description": "URL exacte de l’application Ivanti en HTTPS, sans barre finale."
+    },
+    {
+      "key": "ivanti_schema_collection",
+      "value": "servicereqs",
+      "type": "string",
+      "description": "Schéma candidat : incidents, servicereqs, employees, standarduserteams, Categorys. Vérifier tout nom refusé avec l’administrateur Ivanti."
+    },
+    {
+      "key": "ivanti_download_attachments",
+      "value": "false",
+      "type": "string",
+      "description": "true autorise les deux requêtes PJ ; toute autre chaîne les désactive."
+    },
+    {
+      "key": "ivanti_parent_recid",
+      "value": "",
+      "type": "string",
+      "description": "RecId du ticket ou du journal porteur des pièces de test."
+    },
+    {
+      "key": "ivanti_attachment_recid",
+      "value": "",
+      "type": "string",
+      "description": "RecId de la PJ choisie explicitement dans la liste de ce parent."
+    },
+    {
+      "key": "ivanti_attachment_skip",
+      "value": "0",
+      "type": "string",
+      "description": "Nombre de métadonnées de PJ à passer pour atteindre une autre page."
+    }
+  ],
+  "protocolProfileBehavior": {
+    "followRedirects": false,
+    "followAuthorizationHeader": false,
+    "strictSSL": true
+  },
+  "item": [
+    {
+      "name": "Lire le schéma des incidents",
+      "protocolProfileBehavior": {
+        "followRedirects": false,
+        "followAuthorizationHeader": false,
+        "strictSSL": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "    const base = pm.collectionVariables.get('ivanti_base_url') || '';",
+              "    // Accepte un hôte DNS, un port facultatif et des segments de chemin simples.",
+              "    const match = /^https:\\/\\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:\\/[A-Za-z0-9_-]+)*)$/.exec(base);",
+              "    const hostOK = match && match[1].length <= 253 && match[1].split('.').every(",
+              "        label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)",
+              "    );",
+              "    if (!hostOK || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {",
+              "        console.info('Requête ignorée. Vérifier la variable de collection ivanti_base_url.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_base_url', base);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ivanti renvoie HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('La réponse contient des métadonnées EDMX', function () {",
+              "    pm.expect(pm.response.text()).to.match(/<(?:[a-zA-Z0-9_-]+:)?Edmx\\b/);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "rest_api_key={{vault:ivanti_rest_api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/xml",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{ivanti_base_url}}/api/odata/incidents/$metadata",
+          "host": [
+            "{{ivanti_base_url}}"
+          ],
+          "path": [
+            "api",
+            "odata",
+            "incidents",
+            "$metadata"
+          ]
+        },
+        "description": "Vérifier les noms et types de champs et les relations NavigationProperty du tenant."
+      },
+      "response": []
+    },
+    {
+      "name": "Explorer un autre schéma",
+      "protocolProfileBehavior": {
+        "followRedirects": false,
+        "followAuthorizationHeader": false,
+        "strictSSL": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "    const base = pm.collectionVariables.get('ivanti_base_url') || '';",
+              "    // Accepte un hôte DNS, un port facultatif et des segments de chemin simples.",
+              "    const match = /^https:\\/\\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:\\/[A-Za-z0-9_-]+)*)$/.exec(base);",
+              "    const hostOK = match && match[1].length <= 253 && match[1].split('.').every(",
+              "        label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)",
+              "    );",
+              "    if (!hostOK || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {",
+              "        console.info('Requête ignorée. Vérifier la variable de collection ivanti_base_url.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_base_url', base);",
+              "",
+              "    const entity = pm.collectionVariables.get('ivanti_schema_collection');",
+              "    const allowed = ['incidents', 'servicereqs', 'employees', 'standarduserteams', 'Categorys'];",
+              "    if (!allowed.includes(entity)) {",
+              "        console.info('Requête ignorée. Choisir un nom proposé dans ivanti_schema_collection.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_schema_collection', entity);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ivanti renvoie HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('La réponse contient des métadonnées EDMX', function () {",
+              "    pm.expect(pm.response.text()).to.match(/<(?:[a-zA-Z0-9_-]+:)?Edmx\\b/);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "rest_api_key={{vault:ivanti_rest_api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/xml",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{ivanti_base_url}}/api/odata/{{ivanti_schema_collection}}/$metadata",
+          "host": [
+            "{{ivanti_base_url}}"
+          ],
+          "path": [
+            "api",
+            "odata",
+            "{{ivanti_schema_collection}}",
+            "$metadata"
+          ]
+        },
+        "description": "Choisir une collection parmi les cinq noms autorisés. La requête lit les définitions de champs et de relations ; les noms, notamment Categorys et standarduserteams, sont à vérifier pour ce tenant."
+      },
+      "response": []
+    },
+    {
+      "name": "Lire un incident témoin",
+      "protocolProfileBehavior": {
+        "followRedirects": false,
+        "followAuthorizationHeader": false,
+        "strictSSL": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "    const base = pm.collectionVariables.get('ivanti_base_url') || '';",
+              "    // Accepte un hôte DNS, un port facultatif et des segments de chemin simples.",
+              "    const match = /^https:\\/\\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:\\/[A-Za-z0-9_-]+)*)$/.exec(base);",
+              "    const hostOK = match && match[1].length <= 253 && match[1].split('.').every(",
+              "        label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)",
+              "    );",
+              "    if (!hostOK || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {",
+              "        console.info('Requête ignorée. Vérifier la variable de collection ivanti_base_url.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_base_url', base);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ivanti renvoie HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('Au plus un incident et uniquement les colonnes demandées', function () {",
+              "        const rows = pm.response.json().value;",
+              "        pm.expect(rows).to.be.an('array');",
+              "        pm.expect(rows.length).to.be.at.most(1);",
+              "        for (const row of rows) {",
+              "            pm.expect(row.RecId).to.match(/^[0-9a-f]{32}$/i);",
+              "            const columns = Object.keys(row).filter(key => !key.startsWith('@odata.'));",
+              "            pm.expect(columns).to.have.members(['RecId', 'IncidentNumber', 'Subject', 'LastModDateTime']);",
+              "        }",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "rest_api_key={{vault:ivanti_rest_api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{ivanti_base_url}}/api/odata/businessobject/incidents?$top=1&$select=RecId,IncidentNumber,Subject,LastModDateTime",
+          "host": [
+            "{{ivanti_base_url}}"
+          ],
+          "path": [
+            "api",
+            "odata",
+            "businessobject",
+            "incidents"
+          ],
+          "query": [
+            {
+              "key": "$top",
+              "value": "1"
+            },
+            {
+              "key": "$select",
+              "value": "RecId,IncidentNumber,Subject,LastModDateTime"
+            }
+          ]
+        },
+        "description": "Lit au plus un enregistrement. Une liste vide peut indiquer que le compte ne voit aucun incident."
+      },
+      "response": []
+    },
+    {
+      "name": "Lister les identifiants des PJ",
+      "protocolProfileBehavior": {
+        "followRedirects": false,
+        "followAuthorizationHeader": false,
+        "strictSSL": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "    pm.variables.set('_ivanti_verified_pair', '');",
+              "",
+              "    const enabled = pm.collectionVariables.get('ivanti_download_attachments');",
+              "    if (enabled !== 'true' && enabled !== true) {",
+              "        console.info('Requête PJ ignorée. La récupération des pièces jointes est désactivée.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "",
+              "    const base = pm.collectionVariables.get('ivanti_base_url') || '';",
+              "    // Accepte un hôte DNS, un port facultatif et des segments de chemin simples.",
+              "    const match = /^https:\\/\\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:\\/[A-Za-z0-9_-]+)*)$/.exec(base);",
+              "    const hostOK = match && match[1].length <= 253 && match[1].split('.').every(",
+              "        label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)",
+              "    );",
+              "    if (!hostOK || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {",
+              "        console.info('Requête ignorée. Vérifier la variable de collection ivanti_base_url.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_base_url', base);",
+              "",
+              "    const parent = pm.collectionVariables.get('ivanti_parent_recid') || '';",
+              "    if (!/^[0-9a-f]{32}$/i.test(parent)) {",
+              "        console.info('Requête PJ ignorée. Renseigner le RecId du parent (32 caractères hexadécimaux).');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_parent_recid', parent);",
+              "",
+              "    const skip = String(pm.collectionVariables.get('ivanti_attachment_skip') ?? '');",
+              "    if (!/^(0|[1-9][0-9]*)$/.test(skip) || !Number.isSafeInteger(Number(skip))) {",
+              "        console.info('Requête PJ ignorée. Le décalage de page doit être un entier positif ou nul.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_attachment_skip', skip);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ivanti renvoie HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "if (pm.response.code === 200) {",
+              "    pm.test('La page ne contient que des identifiants du parent demandé', function () {",
+              "        const rows = pm.response.json().value;",
+              "        const parent = pm.collectionVariables.get('ivanti_parent_recid').toUpperCase();",
+              "        const target = String(pm.collectionVariables.get('ivanti_attachment_recid') || '').toUpperCase();",
+              "        const base = pm.collectionVariables.get('ivanti_base_url');",
+              "        pm.expect(rows).to.be.an('array');",
+              "        pm.expect(rows.length).to.be.at.most(100);",
+              "        for (const row of rows) {",
+              "            const columns = Object.keys(row).filter(key => !key.startsWith('@odata.'));",
+              "            pm.expect(columns).to.have.members(['RecId', 'ParentLink_RecID']);",
+              "            pm.expect(row.RecId).to.match(/^[0-9a-f]{32}$/i);",
+              "            pm.expect(row.ParentLink_RecID.toUpperCase()).to.equal(parent);",
+              "        }",
+              "        if (rows.some(row => row.RecId.toUpperCase() === target)) {",
+              "            pm.variables.set('_ivanti_verified_pair', JSON.stringify([base, parent, target]));",
+              "        }",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "rest_api_key={{vault:ivanti_rest_api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{ivanti_base_url}}/api/odata/businessobject/attachments?$select=RecId,ParentLink_RecID&$filter=ParentLink_RecID eq '{{ivanti_parent_recid}}'&$top=100&$skip={{ivanti_attachment_skip}}&$orderby=RecId asc",
+          "host": [
+            "{{ivanti_base_url}}"
+          ],
+          "path": [
+            "api",
+            "odata",
+            "businessobject",
+            "attachments"
+          ],
+          "query": [
+            {
+              "key": "$select",
+              "value": "RecId,ParentLink_RecID"
+            },
+            {
+              "key": "$filter",
+              "value": "ParentLink_RecID eq '{{ivanti_parent_recid}}'"
+            },
+            {
+              "key": "$top",
+              "value": "100"
+            },
+            {
+              "key": "$skip",
+              "value": "{{ivanti_attachment_skip}}"
+            },
+            {
+              "key": "$orderby",
+              "value": "RecId asc"
+            }
+          ]
+        },
+        "description": "PJ activées uniquement. Lecture des identifiants sur le parent de test, une page par appel."
+      },
+      "response": []
+    },
+    {
+      "name": "Lire le fichier de la PJ vérifiée",
+      "protocolProfileBehavior": {
+        "followRedirects": false,
+        "followAuthorizationHeader": false,
+        "strictSSL": true
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "    const enabled = pm.collectionVariables.get('ivanti_download_attachments');",
+              "    if (enabled !== 'true' && enabled !== true) {",
+              "        console.info('Requête PJ ignorée. La récupération des pièces jointes est désactivée.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "",
+              "    const base = pm.collectionVariables.get('ivanti_base_url') || '';",
+              "    // Accepte un hôte DNS, un port facultatif et des segments de chemin simples.",
+              "    const match = /^https:\\/\\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?((?:\\/[A-Za-z0-9_-]+)*)$/.exec(base);",
+              "    const hostOK = match && match[1].length <= 253 && match[1].split('.').every(",
+              "        label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)",
+              "    );",
+              "    if (!hostOK || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {",
+              "        console.info('Requête ignorée. Vérifier la variable de collection ivanti_base_url.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_base_url', base);",
+              "",
+              "    const parent = pm.collectionVariables.get('ivanti_parent_recid') || '';",
+              "    if (!/^[0-9a-f]{32}$/i.test(parent)) {",
+              "        console.info('Requête PJ ignorée. Renseigner le RecId du parent (32 caractères hexadécimaux).');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('ivanti_parent_recid', parent);",
+              "",
+              "    const target = pm.collectionVariables.get('ivanti_attachment_recid') || '';",
+              "    if (!/^[0-9a-f]{32}$/i.test(target) || target.toUpperCase() === parent.toUpperCase()) {",
+              "        console.info('Requête PJ ignorée. Choisir le RecId de la pièce jointe dans la liste.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    const expected = JSON.stringify([base, parent.toUpperCase(), target.toUpperCase()]);",
+              "    if (pm.variables.get('_ivanti_verified_pair') !== expected) {",
+              "        console.info('Requête PJ ignorée. Exécuter la liste puis le téléchargement dans le même Runner local.');",
+              "        pm.execution.skipRequest();",
+              "        return;",
+              "    }",
+              "    pm.variables.set('_ivanti_verified_pair', '');",
+              "    pm.variables.set('ivanti_attachment_recid', target);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Ivanti renvoie HTTP 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "rest_api_key={{vault:ivanti_rest_api_key}}",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "*/*",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{ivanti_base_url}}/api/rest/Attachment?ID={{ivanti_attachment_recid}}",
+          "host": [
+            "{{ivanti_base_url}}"
+          ],
+          "path": [
+            "api",
+            "rest",
+            "Attachment"
+          ],
+          "query": [
+            {
+              "key": "ID",
+              "value": "{{ivanti_attachment_recid}}"
+            }
+          ]
+        },
+        "description": "PJ activées uniquement. Nécessite le contrôle positif du parent et du RecId dans la requête précédente du même Runner. Comparer le fichier reçu à celui du parent. Aucun lien du contenu n’est suivi."
+      },
+      "response": []
+    }
+  ]
+}

@@ -1,9 +1,15 @@
 <?php
 
+/**
+ * @copyright HELPLINE
+ * @license GPL-3.0-or-later
+ */
+
 declare(strict_types=1);
 
 namespace GlpiPlugin\Uxconnector\Infrastructure\Ivanti;
 
+use GlpiPlugin\Uxconnector\Application\Sync\Service\IvantiJobConfiguration;
 use GlpiPlugin\Uxconnector\Application\Sync\Source\InboundResourcePathResolverInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\Entity\AuthConfig;
 use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
@@ -62,7 +68,20 @@ final class IvantiListPathResolver implements InboundResourcePathResolverInterfa
                 }
                 if (!in_array($categoryField, $fields, true)) {
                     $fields[] = $categoryField;
-                    $path .= ',' . $categoryField;
+                }
+            }
+        }
+        if (in_array($syncJob->templateId(), ['ivanti.incidents.inbound', 'ivanti.requests.inbound'], true)) {
+            foreach ($syncJob->fieldMappings() as $mapping) {
+                if (!isset(IvantiJobConfiguration::TICKET_LEVELS[$mapping->targetField()])) {
+                    continue;
+                }
+                $source = $mapping->sourceField();
+                if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $source)) {
+                    throw new \RuntimeException('Invalid Ivanti ticket classification field.');
+                }
+                if (!in_array($source, $fields, true)) {
+                    $fields[] = $source;
                 }
             }
         }
@@ -72,7 +91,7 @@ final class IvantiListPathResolver implements InboundResourcePathResolverInterfa
             }
         }
 
-        return $path . '&' . http_build_query([
+        return '/api/odata/businessobject/' . $parts[1] . '?$select=' . implode(',', $fields) . '&' . http_build_query([
             '$filter' => $filter,
             '$orderby' => 'RecId asc',
             '$top' => $pageSize,

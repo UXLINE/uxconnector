@@ -75,7 +75,21 @@ final class TestMimeTypes
         return $extension === 'txt' ? ['text/plain'] : [];
     }
 }
+final class TestToolbox
+{
+    public static array $ivantiReports = [];
+
+    public static function logInFile(string $name, string $text, bool $force, bool $output): bool
+    {
+        if ($name !== 'uxconnector-ivanti' || !$force || $output) {
+            throw new \LogicException('Unexpected log configuration.');
+        }
+        self::$ivantiReports[] = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+        return true;
+    }
+}
 foreach ([
+    'Toolbox' => TestToolbox::class,
     'Ticket' => TestTicket::class, 'ITILFollowup' => TestFollowup::class, 'Document' => TestDocument::class,
     'Document_Item' => TestRelation::class, 'Symfony\Component\Mime\MimeTypes' => TestMimeTypes::class,
 ] as $target => $fixture) {

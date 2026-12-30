@@ -47,6 +47,8 @@ use GlpiPlugin\Uxconnector\Application\Sync\Service\RunActiveSyncJobsService;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\RunQueuedExecutionsService;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\SyncJobExecutorInterface;
 use GlpiPlugin\Uxconnector\Application\Sync\Service\UpdateSyncJobService;
+use GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpEngineInterface;
+use GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\InteractionTrigger;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\SyncJobStatus;
 use GlpiPlugin\Uxconnector\Domain\Sync\Policy\TargetFieldPolicy;
@@ -61,7 +63,6 @@ use GlpiPlugin\Uxconnector\Infrastructure\Engine\EngineServiceProvider;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiHl\GlpiAssetReferencePostProcessor;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\GlpiRestV1LocationSearchOptionCatalog;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\GlpiRestV1TelecomLocationResourcePathResolver;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiListPathResolver;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\GlpiTargetFieldsWriter;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\IndigoMicrosoftLicenseBatchProcessor;
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\IndigoNetworkLocationBatchProcessor;
@@ -70,6 +71,13 @@ use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\LegacyLocationProfileCatalo
 use GlpiPlugin\Uxconnector\Infrastructure\GlpiRestV1\LegacyLocationProfilePathResolver;
 use GlpiPlugin\Uxconnector\Infrastructure\Shared\Event\SynchronousEventDispatcher;
 use GlpiPlugin\Uxconnector\Infrastructure\Shared\Persistence\GlpiTransactionManager;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiAttachmentImporter;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiJournalReader;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiListPathResolver;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiRetrySourceRecordRefresher;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTeamMembershipProcessor;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketPostProcessor;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketRelations;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Fields\FieldsTargetCatalog;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Lock\MySqlExecutionMutex;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Lock\MySqlSyncWorkLock;
@@ -85,12 +93,6 @@ use GlpiPlugin\Uxconnector\Infrastructure\Sync\Persistence\SyncJobRepository;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Security\WebhookRequestAuthenticator;
 use GlpiPlugin\Uxconnector\Infrastructure\Sync\Writer\GlpiItemWriter;
 use GlpiPlugin\Uxconnector\Infrastructure\Template\TemplateFieldTransformProvider;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiAttachmentImporter;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiJournalReader;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiRetrySourceRecordRefresher;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTeamMembershipProcessor;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketPostProcessor;
-use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketRelations;
 use GlpiPlugin\Uxconnector\Infrastructure\Zendesk\ZendeskRetrySourceRecordRefresher;
 use GlpiPlugin\Uxconnector\Infrastructure\Zendesk\ZendeskTicketPostProcessor;
 use GlpiPlugin\Uxconnector\Infrastructure\Zendesk\ZendeskTopicCatalog;
@@ -438,13 +440,13 @@ final class SyncServiceProvider
 
     private static function ivantiTicketProcessor(
         ObjectLinkRepositoryInterface $objectLinks,
-        \GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface $connections,
-        \GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpEngineInterface $http,
+        AuthConfigRepositoryInterface $connections,
+        HttpEngineInterface $http,
     ): IvantiTicketPostProcessor {
         $transaction = new GlpiTransactionManager($GLOBALS['DB']);
         return new IvantiTicketPostProcessor(
             $objectLinks, $connections, new IvantiJournalReader($http),
-            new IvantiAttachmentImporter($http, $objectLinks, $transaction),
+            new IvantiAttachmentImporter($http, $objectLinks, $transaction, self::syncJobRepository()),
             new IvantiTicketRelations($objectLinks, $http), $transaction,
         );
     }

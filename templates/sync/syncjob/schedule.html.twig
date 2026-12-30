@@ -15,19 +15,24 @@
             <input class="form-check-input" type="checkbox" name="schedule_retry_after_failure" value="1" {% if cadence.schedule_retry_after_failure|default(false) %}checked{% endif %}>
             <span class="form-check-label">Autoriser un nouveau passage automatique après échec ou interruption</span>
         </label>
-        {% if syncjob.templateId|default('') in ['ivanti.incidents.inbound', 'ivanti.requests.inbound'] %}
+        {% set ivanti_tickets = syncjob.templateId|default('') in ['ivanti.incidents.inbound', 'ivanti.requests.inbound'] %}
+        {% if ivanti_tickets %}
             <input type="hidden" name="ivanti_attachment_option_present" value="1">
             <label class="form-check mb-3">
                 <input class="form-check-input" type="checkbox" name="ivanti_download_attachments" value="1" {% if cadence.ivanti_download_attachments|default(false) is same as(true) %}checked{% endif %}>
                 <span class="form-check-label">{{ __('Télécharger les pièces jointes et captures Ivanti', 'uxconnector') }}</span>
             </label>
         {% else %}
-        <label class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" name="zendesk_download_attachments" value="1" {% if cadence.zendesk_download_attachments|default(false) %}checked{% endif %}>
-            <span class="form-check-label">Télécharger les PJ et captures Zendesk (désactivé par défaut, ralentit la reprise)</span>
-        </label>
+            <label class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" name="zendesk_download_attachments" value="1" {% if cadence.zendesk_download_attachments|default(false) %}checked{% endif %}>
+                <span class="form-check-label">Télécharger les PJ et captures Zendesk (désactivé par défaut, ralentit la reprise)</span>
+            </label>
         {% endif %}
         <p class="form-text">Le délai s'applique aux passages planifiés. Un lancement manuel reste possible. Un même job ne peut pas avoir deux exécutions ouvertes. Les jobs indépendants peuvent utiliser les workers simultanément selon la limite du serveur. Suspendre un job avant de modifier sa configuration.</p>
-        <p class="form-text">Protection des données : les objets existants sont complétés uniquement dans leurs champs vides. Les valeurs déjà renseignées sont conservées. Les téléchargements de pièces jointes Zendesk sont désactivés par défaut.</p>
+        {% if ivanti_tickets %}
+            <p class="form-text">{{ __('Laisser cette case décochée pour reprendre les tickets et leurs suivis sans interroger les fichiers Ivanti.', 'uxconnector') }}</p>
+        {% else %}
+            <p class="form-text">Protection des données : les objets existants sont complétés uniquement dans leurs champs vides. Les valeurs déjà renseignées sont conservées. Les téléchargements de pièces jointes Zendesk sont désactivés par défaut.</p>
+        {% endif %}
     </div>
 </div>

@@ -1,5 +1,10 @@
 <?php
 
+/**
+ * @copyright HELPLINE
+ * @license GPL-3.0-or-later
+ */
+
 declare(strict_types=1);
 
 namespace GlpiPlugin\Uxconnector\Application\Sync\Service;
@@ -14,6 +19,8 @@ use GlpiPlugin\Uxconnector\Domain\Sync\Enum\SyncDirection;
 /** Preserve catalogue identity and source scope when a job is saved from the generic editor. */
 final class IvantiJobConfiguration
 {
+    public const TICKET_LEVELS = ['impact' => 5, 'urgency' => 5, 'priority' => 6];
+
     /** @param CreateSyncJobCommand|UpdateSyncJobCommand $command */
     public static function check(string $template, CreateSyncJobCommand|UpdateSyncJobCommand $command, ?AuthConfig $auth): void
     {
@@ -40,24 +47,34 @@ final class IvantiJobConfiguration
         if ($match !== 'externalid') {
             return;
         }
+        $validated = [];
         foreach ($command->fieldMappings as $mapping) {
-            if ($mapping->targetField() !== 'status') {
+            $target = $mapping->targetField();
+            $maximum = $target === 'status' ? 6 : (self::TICKET_LEVELS[$target] ?? null);
+            if ($maximum === null) {
                 continue;
             }
+            $source = $mapping->sourceField();
             $expression = $mapping->transform() ?? '';
-            if ($mapping->sourceField() !== 'Status' || !$mapping->isRequired() || !str_starts_with($expression, 'map:')) {
-                break;
+            if (isset($validated[$target]) || !$mapping->isRequired() || !str_starts_with($expression, 'map:')
+                || ($target === 'status' && $source !== 'Status')
+                || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $source)
+                || preg_match('/attachment|filedata|filecontent|password|token|secret|apikey/i', $source)) {
+                throw new \InvalidArgumentException("Invalid Ivanti $target field or mapping.");
             }
+
             $seen = [];
             foreach (explode('|', substr($expression, 4)) as $rule) {
                 if (!preg_match('/^([^|=*[:cntrl:]]+)=([1-6])$/D', $rule, $parts)
-                    || trim($parts[1]) === '' || isset($seen[trim($parts[1])])) {
-                    throw new \InvalidArgumentException('Map each Ivanti status once to a GLPI value from 1 to 6.');
+                    || (int) $parts[2] > $maximum || trim($parts[1]) === '' || isset($seen[trim($parts[1])])) {
+                    throw new \InvalidArgumentException("Map each Ivanti $target value once to a GLPI value from 1 to $maximum.");
                 }
                 $seen[trim($parts[1])] = true;
             }
-            return;
+            $validated[$target] = true;
         }
-        throw new \InvalidArgumentException('A required Ivanti Status mapping is missing.');
+        if (!isset($validated['status'])) {
+            throw new \InvalidArgumentException('A required Ivanti Status mapping is missing.');
+        }
     }
 }

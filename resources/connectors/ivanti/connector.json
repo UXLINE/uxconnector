@@ -24,6 +24,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },
@@ -75,6 +76,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}",
           "ivanti_member_relation": "{{member_relation|odataidentifier}}"
         }
@@ -123,6 +125,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },
@@ -189,6 +192,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },
@@ -253,13 +257,14 @@
       "description": "Lot filtré et classé par RecId. Les statuts inconnus sont rejetés. Les pièces jointes sont désactivées par défaut.",
       "direction": "inbound",
       "trigger_type": "polling",
-      "resource_path": "/api/odata/businessobject/incidents?$select=RecId,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid,Category_Valid",
+      "resource_path": "/api/odata/businessobject/incidents?$select=RecId,IncidentNumber,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid,Category_Valid",
       "collection_path": "value",
       "pagination": {
         "type": "count_offset",
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}",
           "ivanti_download_attachments": false,
           "ivanti_import_ci_links": false,
@@ -277,10 +282,10 @@
           "required": true
         },
         {
-          "source": "Subject",
+          "source": "$",
           "target": "name",
           "required": true,
-          "transform": "trim"
+          "transform": "ivanti_incident_title"
         },
         {
           "source": "Symptom",
@@ -328,6 +333,39 @@
           "label": "Actualiser le statut des tickets déjà liés (true/false)",
           "required": true,
           "default": "false"
+        },
+        {
+          "name": "impact_field",
+          "label": "Impact — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "impact_map",
+          "label": "Impact — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "urgency_field",
+          "label": "Urgence — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "urgency_map",
+          "label": "Urgence — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "priority_field",
+          "label": "Priorité — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "priority_map",
+          "label": "Priorité — correspondances Ivanti → GLPI (1 à 6)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
         }
       ]
     },
@@ -337,13 +375,14 @@
       "description": "Lot filtré et classé par RecId. Les statuts inconnus sont rejetés. Les pièces jointes sont désactivées par défaut.",
       "direction": "inbound",
       "trigger_type": "polling",
-      "resource_path": "/api/odata/businessobject/servicereqs?$select=RecId,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid",
+      "resource_path": "/api/odata/businessobject/servicereqs?$select=RecId,ServiceReqNumber,Subject,Symptom,Status,CreatedDateTime,ProfileLink_RecID,Owner_Valid,OwnerTeam_Valid",
       "collection_path": "value",
       "pagination": {
         "type": "count_offset",
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}",
           "ivanti_download_attachments": false,
           "ivanti_request_category_field": "{{category_field|odataidentifier}}",
@@ -361,10 +400,10 @@
           "required": true
         },
         {
-          "source": "Subject",
+          "source": "$",
           "target": "name",
           "required": true,
-          "transform": "trim"
+          "transform": "ivanti_request_title"
         },
         {
           "source": "Symptom",
@@ -412,6 +451,39 @@
           "label": "Actualiser le statut des tickets déjà liés (true/false)",
           "required": true,
           "default": "false"
+        },
+        {
+          "name": "impact_field",
+          "label": "Impact — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "impact_map",
+          "label": "Impact — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "urgency_field",
+          "label": "Urgence — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "urgency_map",
+          "label": "Urgence — correspondances Ivanti → GLPI (1 à 5)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
+        },
+        {
+          "name": "priority_field",
+          "label": "Priorité — champ Ivanti (facultatif)",
+          "required": false
+        },
+        {
+          "name": "priority_map",
+          "label": "Priorité — correspondances Ivanti → GLPI (1 à 6)",
+          "required": false,
+          "description": "Renseigner les deux champs ou les laisser vides. Exemple à adapter : High=4|Low=2."
         }
       ]
     },
@@ -428,6 +500,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },
@@ -480,6 +553,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },
@@ -532,6 +606,7 @@
         "options": {
           "offset_request_parameter": "$skip",
           "page_size": "25",
+          "continue_until_empty": true,
           "ivanti_filter": "{{filter}}"
         }
       },

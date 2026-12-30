@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace GlpiPlugin\Uxconnector\Tests\Security;
 
+use GlpiPlugin\Uxconnector\Application\Sync\Service\FieldValueTransformer;
+use GlpiPlugin\Uxconnector\Application\Sync\Service\InboundRecordProcessor;
+use GlpiPlugin\Uxconnector\Application\Sync\Service\JsonPathValueReader;
 use GlpiPlugin\Uxconnector\Domain\Engine\Entity\AuthConfig;
 use GlpiPlugin\Uxconnector\Domain\Engine\Enum\AuthMethod;
 use GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpEngineInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpRequest;
 use GlpiPlugin\Uxconnector\Domain\Engine\Http\HttpResponse;
+use GlpiPlugin\Uxconnector\Domain\Engine\Repository\AuthConfigRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Engine\ValueObject\AuthConfigId;
 use GlpiPlugin\Uxconnector\Domain\Engine\ValueObject\AuthConfigName;
 use GlpiPlugin\Uxconnector\Domain\Shared\Persistence\TransactionManagerInterface;
@@ -18,6 +22,7 @@ use GlpiPlugin\Uxconnector\Domain\Sync\Entity\SyncJob;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\SyncDirection;
 use GlpiPlugin\Uxconnector\Domain\Sync\Enum\TargetItemtype;
 use GlpiPlugin\Uxconnector\Domain\Sync\Repository\ObjectLinkRepositoryInterface;
+use GlpiPlugin\Uxconnector\Domain\Sync\Repository\SyncJobRepositoryInterface;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\AuthConfigReference;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\EntityAssignmentStrategy;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\ExternalId;
@@ -26,9 +31,14 @@ use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\FieldMapping;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\MatchField;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\PaginationConfig;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\ResourcePath;
+use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\SyncExecutionId;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\SyncJobId;
 use GlpiPlugin\Uxconnector\Domain\Sync\ValueObject\SyncJobName;
+use GlpiPlugin\Uxconnector\Domain\Sync\Writer\SyncItemWriterInterface;
 use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiAttachmentImporter;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiJournalReader;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketPostProcessor;
+use GlpiPlugin\Uxconnector\Infrastructure\Ivanti\IvantiTicketRelations;
 use GlpiPlugin\Uxconnector\Presentation\Sync\Controller\JobScheduleRequestParser;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -67,6 +77,13 @@ final class IvantiAttachmentTest extends TestCase
         return $job;
     }
 
+    private function storedJobs(): SyncJobRepositoryInterface
+    {
+        $jobs = $this->createStub(SyncJobRepositoryInterface::class);
+        $jobs->method('findById')->willReturn($this->job(true));
+        return $jobs;
+    }
+
     private function auth(): AuthConfig
     {
         $auth = AuthConfig::create(
@@ -93,10 +110,79 @@ final class IvantiAttachmentTest extends TestCase
         $http->expects(self::never())->method('execute');
         $links = $this->createMock(ObjectLinkRepositoryInterface::class);
         $links->expects(self::never())->method('findByExternalId');
-        $importer = new IvantiAttachmentImporter($http, $links, $this->createStub(TransactionManagerInterface::class));
+        $importer = new IvantiAttachmentImporter(
+            $http,
+            $links,
+            $this->createStub(TransactionManagerInterface::class),
+            $this->storedJobs(),
+        );
         foreach ([null, false, 'true', '1', 1] as $disabled) {
             self::assertTrue($importer->import($this->job($disabled), $this->auth(), self::PARENT, new \Ticket()));
         }
+    }
+
+    public function testOffPageAndRetryAreLoggedWithZeroCounters(): void
+    {
+        $http = $this->createMock(HttpEngineInterface::class);
+        $http->expects(self::never())->method('execute');
+        $links = $this->createStub(ObjectLinkRepositoryInterface::class);
+        $transaction = $this->createStub(TransactionManagerInterface::class);
+        $importer = new IvantiAttachmentImporter($http, $links, $transaction, $this->createStub(SyncJobRepositoryInterface::class));
+        $tickets = new IvantiTicketPostProcessor(
+            $links,
+            $this->createStub(AuthConfigRepositoryInterface::class),
+            new IvantiJournalReader($http),
+            $importer,
+            new IvantiTicketRelations($links, $http),
+            $transaction,
+        );
+        $processor = new InboundRecordProcessor(
+            $this->createStub(SyncItemWriterInterface::class),
+            new FieldValueTransformer(),
+            new JsonPathValueReader(),
+            $links,
+            [$tickets],
+        );
+        $job = $this->job(false);
+        $execution = new SyncExecutionId(7);
+        $processor->processDetailed($job, [], $execution, 2);
+        $processor->processDetailed($job, [], $execution, 2, retry: true);
+        $zero = ['added' => 0, 'already_linked' => 0, 'rejected' => 0, 'errors' => 0, 'received_bytes' => 0, 'imported_bytes' => 0];
+        self::assertSame([
+            ['job' => 1, 'execution' => 7, 'page' => 2, 'pass' => 'poll'] + $zero,
+            ['job' => 1, 'execution' => 7, 'page' => 2, 'pass' => 'retry'] + $zero,
+        ], \Toolbox::$ivantiReports);
+    }
+
+    public function testDisablingAttachmentsWhileListingPreventsDownloadAndNextPage(): void
+    {
+        $job = $this->job(true);
+        $current = $job;
+        $disabled = $this->job(false);
+        $jobs = $this->createStub(SyncJobRepositoryInterface::class);
+        $jobs->method('findById')->willReturnCallback(static function () use (&$current) {
+            return $current;
+        });
+        $ticket = new \Ticket();
+        $ticket->fields = ['id' => 3, 'entities_id' => 4];
+        $links = $this->createStub(ObjectLinkRepositoryInterface::class);
+        $links->method('findByExternalId')->willReturnCallback(static function ($ref, $type, $id) use ($job) {
+            return $type === 'ivanti_incident' && $id->value() === self::PARENT
+                ? ObjectLink::create($job->id(), $ref, $id, TargetItemtype::TICKET, 3, $type)
+                : null;
+        });
+        $http = $this->createMock(HttpEngineInterface::class);
+        $http->expects(self::once())->method('execute')->willReturnCallback(static function ($auth, HttpRequest $request) use (&$current, $disabled) {
+            self::assertSame('/api/odata/businessobject/attachments', $request->path);
+            $current = $disabled;
+            return new HttpResponse(200, [], json_encode(['value' => [
+                ['RecId' => self::FIRST, 'ParentLink_RecID' => self::PARENT, 'ATTACHNAME' => 'example.txt'],
+            ]], JSON_THROW_ON_ERROR));
+        });
+        $importer = new IvantiAttachmentImporter($http, $links, $this->createStub(TransactionManagerInterface::class), $jobs);
+        self::assertTrue($importer->import($job, $this->auth(), self::PARENT, $ticket));
+        self::assertTrue($importer->import($job, $this->auth(), self::PARENT, $ticket));
+        self::assertSame([], \Document::$rows);
     }
 
     public function testCrossEntityOrUnlinkedParentMakesNoRequest(): void
@@ -106,7 +192,8 @@ final class IvantiAttachmentTest extends TestCase
         $importer = new IvantiAttachmentImporter(
             $http,
             $this->createStub(ObjectLinkRepositoryInterface::class),
-            $this->createStub(TransactionManagerInterface::class)
+            $this->createStub(TransactionManagerInterface::class),
+            $this->storedJobs(),
         );
         $ticket = new \Ticket();
         $ticket->fields = ['id' => 2, 'entities_id' => 9];
@@ -144,9 +231,18 @@ final class IvantiAttachmentTest extends TestCase
             ] : [];
             return new HttpResponse(200, [], json_encode(['value' => $rows], JSON_THROW_ON_ERROR));
         });
-        $importer = new IvantiAttachmentImporter($http, $links, $this->createStub(TransactionManagerInterface::class));
+        $importer = new IvantiAttachmentImporter(
+            $http,
+            $links,
+            $this->createStub(TransactionManagerInterface::class),
+            $this->storedJobs(),
+        );
         self::assertFalse($importer->import($job, $auth, self::PARENT, $ticket, $followup));
         self::assertSame(2, $bytes);
+        self::assertSame([
+            'added' => 0, 'already_linked' => 0, 'rejected' => 2, 'errors' => 0,
+            'received_bytes' => 1024 * 1024 + 1 + strlen('<html>error</html>'), 'imported_bytes' => 0,
+        ], $importer->takeStatistics());
         self::assertSame([], \Document::$rows);
         self::assertSame([], \ITILFollowup::$rows);
         self::assertStringNotContainsString('document.txt', $importer->lastErrorMessage());
@@ -193,13 +289,27 @@ final class IvantiAttachmentTest extends TestCase
             $downloads[] = $id;
             return new HttpResponse($id === self::SECOND && !$available ? 503 : 200, [], 'Ivanti document ' . $id);
         });
-        $importer = new IvantiAttachmentImporter($http, $links, $this->createStub(TransactionManagerInterface::class));
+        $importer = new IvantiAttachmentImporter(
+            $http,
+            $links,
+            $this->createStub(TransactionManagerInterface::class),
+            $this->storedJobs(),
+        );
         self::assertFalse($importer->import($job, $auth, self::PARENT, $ticket), $importer->lastErrorMessage());
         self::assertCount(1, \Document::$rows);
         self::assertCount(1, \ITILFollowup::$rows);
+        $length = strlen('Ivanti document ' . self::FIRST);
+        self::assertSame([
+            'added' => 1, 'already_linked' => 0, 'rejected' => 0, 'errors' => 1,
+            'received_bytes' => $length, 'imported_bytes' => $length,
+        ], $importer->takeStatistics());
         $available = true;
         self::assertTrue($importer->import($job, $auth, self::PARENT, $ticket), $importer->lastErrorMessage());
         self::assertTrue($importer->import($job, $auth, self::PARENT, $ticket));
+        self::assertSame([
+            'added' => 1, 'already_linked' => 3, 'rejected' => 0, 'errors' => 0,
+            'received_bytes' => $length, 'imported_bytes' => $length,
+        ], $importer->takeStatistics());
         self::assertSame([self::FIRST, self::SECOND, self::SECOND], $downloads);
         self::assertCount(2, \Document::$rows);
         self::assertCount(1, \ITILFollowup::$rows);
