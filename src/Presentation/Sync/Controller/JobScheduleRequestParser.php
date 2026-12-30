@@ -37,6 +37,9 @@ final class JobScheduleRequestParser
         }
         $options = $config->options();
         $options['zendesk_download_attachments'] = ($request['zendesk_download_attachments'] ?? '') === '1';
+        if (isset($request['ivanti_attachment_option_present'])) {
+            $options['ivanti_download_attachments'] = ($request['ivanti_download_attachments'] ?? '') === '1';
+        }
         $options['schedule_enabled'] = ($request['schedule_enabled'] ?? '') === '1';
         $options['schedule_interval_minutes'] = (int) $raw;
         $options['schedule_start_at'] = $iso;

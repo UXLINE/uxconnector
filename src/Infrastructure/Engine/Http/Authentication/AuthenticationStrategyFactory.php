@@ -53,6 +53,9 @@ final class AuthenticationStrategyFactory
             AuthMethod::API_KEY => new ApiKeyAuthenticationStrategy(
                 $this->requireSecret($secret, $authMethod),
             ),
+            AuthMethod::IVANTI_REST_API_KEY => $this->createIvantiRestApiKey(
+                $this->requireSecret($secret, $authMethod),
+            ),
             AuthMethod::BEARER_TOKEN => new BearerTokenAuthenticationStrategy(
                 $this->requireSecret($secret, $authMethod),
             ),
@@ -139,6 +142,15 @@ final class AuthenticationStrategyFactory
             $config['password'],
             $scope,
         );
+    }
+
+    private function createIvantiRestApiKey(#[\SensitiveParameter] string $referenceId): ApiKeyAuthenticationStrategy
+    {
+        if (preg_match('/\A[\x21-\x7e]+\z/', $referenceId) !== 1) {
+            throw new HttpEngineException('The Ivanti REST API key must be a single printable Reference ID.');
+        }
+
+        return new ApiKeyAuthenticationStrategy('rest_api_key=' . $referenceId, 'Authorization');
     }
 
     private function requireSecret(#[\SensitiveParameter] ?string $secret, AuthMethod $authMethod): string

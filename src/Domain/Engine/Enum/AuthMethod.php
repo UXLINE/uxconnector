@@ -26,6 +26,7 @@ enum AuthMethod: string
     case NONE = 'none';
     case BASIC = 'basic';
     case API_KEY = 'api_key';
+    case IVANTI_REST_API_KEY = 'ivanti_rest_api_key';
     case BEARER_TOKEN = 'bearer_token';
     case OAUTH2_CLIENT_CREDENTIALS = 'oauth2_client_credentials';
     case OAUTH2_PASSWORD = 'oauth2_password';
@@ -41,6 +42,7 @@ enum AuthMethod: string
             self::NONE => 'Aucune authentification',
             self::BASIC => 'Authentification Basic',
             self::API_KEY => 'Clé d\'API',
+            self::IVANTI_REST_API_KEY => 'Clé REST Ivanti',
             self::BEARER_TOKEN => 'Jeton Bearer statique',
             self::OAUTH2_CLIENT_CREDENTIALS => 'OAuth2 - Client Credentials',
             self::OAUTH2_PASSWORD => 'OAuth2 - Password Grant',

@@ -101,7 +101,8 @@ final class InboundRecordProcessor
 
             $rawExternalId = $this->jsonPathReader->read($item, $syncJob->externalIdField()->value());
             $externalIdValue = is_scalar($rawExternalId) ? trim((string) $rawExternalId) : '';
-            if ($externalIdValue === '') {
+            $ivanti = str_starts_with($syncJob->templateId() ?? '', 'ivanti.');
+            if ($externalIdValue === '' || ($ivanti && (!is_string($rawExternalId) || !preg_match('/^[0-9a-f]{32}$/iD', $rawExternalId)))) {
                 $failed++;
                 $this->recordFailure(
                     $executionId,
@@ -111,7 +112,7 @@ final class InboundRecordProcessor
                     'upsert',
                     SyncErrorCategory::VALIDATION,
                     'MISSING_EXTERNAL_ID',
-                    'Required external identifier is missing.',
+                    $ivanti ? 'A valid Ivanti RecId is required.' : 'Required external identifier is missing.',
                     null,
                     $page,
                     $cursor,
@@ -188,12 +189,13 @@ final class InboundRecordProcessor
                     $externalId,
                     $syncJob->externalObjectType(),
                     $entitiesId,
-                    $syncJob->templateId() === 'zendesk.tickets.delta.inbound'
+                    ($syncJob->templateId() === 'zendesk.tickets.delta.inbound'
                         && in_array(
                             $item['status'] ?? null,
                             ['new', 'open', 'pending', 'hold', 'solved', 'closed'],
                             true
-                        ),
+                        )) || (in_array($syncJob->templateId(), ['ivanti.incidents.inbound', 'ivanti.requests.inbound'], true)
+                            && $syncJob->paginationConfig()->option('ivanti_update_linked_status') === true),
                 ), $mappedFields);
 
                 $action = $this->itemWriter instanceof ActionAwareSyncItemWriterInterface
@@ -303,6 +305,11 @@ final class InboundRecordProcessor
     ): void {
         if ($executionId === null || $this->failureRepository === null || $syncJob->id() === null) {
             return;
+        }
+        // Ivanti retries fetch a fresh, scoped projection by RecId. Avoid storing
+        // raw ticket text, inline media or unexpected fields in failure records.
+        if (str_starts_with($syncJob->templateId() ?? '', 'ivanti.')) {
+            $item = null;
         }
         $label = null;
         if ($item !== null) {

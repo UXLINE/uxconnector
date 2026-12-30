@@ -47,6 +47,7 @@ DOCUMENTS = (
     'docs/SECURITY_2.18.39_FOLLOWUP.md',
     'docs/releases/RELEASE_NOTES_2.18.39.md',
     'docs/releases/RELEASE_NOTES_2.18.40.md',
+    'docs/Ivanti_Neurons_ITSM.md',
 )
 
 
